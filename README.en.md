@@ -33,8 +33,8 @@ The images show the real app with the included Unity-chan. Captions are Japanese
 
 | Your device | Download |
 | --- | --- |
-| Mac | [macOS app ZIP](https://github.com/Tsubame-chan/YuiVRMAIStudio/releases/download/v0.2.6-beta.1/YuiVRMAIStudio_MacOSPublicBeta_v0.2.6-beta.1_macos.zip) (Apple Silicon runtime) |
-| Windows | [Windows app ZIP](https://github.com/Tsubame-chan/YuiVRMAIStudio/releases/download/v0.2.6-beta.1/YuiVRMAIStudio_WindowsPublicBeta_v0.2.6-beta.1_windows.zip) |
+| Mac | [macOS app ZIP](https://github.com/Tsubame-chan/YuiVRMAIStudio/releases/download/v0.2.6-beta.2/YuiVRMAIStudio_MacOSPublicBeta_v0.2.6-beta.2_macos.zip) (Apple Silicon runtime) |
+| Windows | [Windows app ZIP](https://github.com/Tsubame-chan/YuiVRMAIStudio/releases/download/v0.2.6-beta.2/YuiVRMAIStudio_WindowsPublicBeta_v0.2.6-beta.2_windows.zip) |
 | iPhone / iPad | iOS 26+. [App Store](https://apps.apple.com/jp/app/id6815341780): free Japan release |
 
 [Release list, Backend ZIPs and checksums](docs/DOWNLOADS.md). Extract the ZIP, open the app and follow first-run setup. Allow approximately 2.5GB of downloads plus room for extraction. Developer ID signing/notarization is not provided for Mac. Setup: [Mac](docs/MAC_PUBLIC_BETA.en.md) / [Windows](docs/SETUP_GUIDE.md).
