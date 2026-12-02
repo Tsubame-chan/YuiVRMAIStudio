@@ -1,42 +1,28 @@
-# 端末ごとの対応 / Device compatibility
+# 対応環境と機能 / Runtime support
 
-公開中のアプリ・Backendは[配布一覧](DOWNLOADS.md)から取得してください。ソースのビルド番号や日付付き検証記録は、現在の配信状況そのものではありません。
+2026-12-02に公開状況を再確認。Desktop **v0.2.6-beta.1**、App Store **0.2.7** が公開されています。[ダウンロード](DOWNLOADS.md)。公開済み、ビルド成功、実機確認済みは異なる状態です。
 
-| 端末 | 標準の端末内AI | 任意モデルの取り込み | 利用条件 |
-| --- | --- | --- | --- |
-| Mac | E2B、任意でE4B | 単一GGUF・互換LiteRT-LM | Apple Silicon向け。初回に必要データを取得 |
-| Windows | E2B、任意でE4B | 互換LiteRT-LM | 64-bit版。GGUF実行エンジンは配布版に未同梱 |
-| iPhone / iPad（App Store版） | E2B、任意でE4B | 公開版には未搭載 | iOS 26以降。標準データ同梱。日本向け無料版 |
-| Android | 公開アプリなし | — | ソースの存在は配布済みアプリを意味しません |
+| 環境 | 標準の端末内AI | 任意モデル | 配布・確認範囲 |
+|---|---|---|---|
+| Mac | Gemma E2B / 任意E4B | 単一GGUF / 互換LiteRT-LM | Apple Silicon。実モデル取り込み・会話・切替を確認 |
+| Windows | Gemma E2B / 任意E4B | 互換LiteRT-LM | 64-bit。GGUFエンジンは未同梱。最新版のWindows実機受入は未完 |
+| iPhone / iPad | Gemma E2B / 任意E4B | 0.2.7から単一GGUF / 互換LiteRT-LM | iOS 26以降、日本向け無料版。iPhone16Proの特定モデルで確認。全機種保証ではない |
+| Android | ソースに実装がある経路のみ | GGUFは将来対応 | 公開アプリなし。実ビルド・実機受入が必要 |
 
-iOS向けの任意モデル取り込みは開発ビルドで実装・実機検証されています。App Storeで公開中の版と区別してください。GGUFのWindows準備経路やAndroid対応も、配布済みの実行機能とは別です。[対応形式・使い方・実行環境の制限](LOCAL_MODEL_IMPORT.md)。
+追加モデルは実験用途です。形式だけで互換性や品質は決まりません。大きいモデルは容量・メモリ・応答時間を増やし、停止やクラッシュの可能性があります。問題があれば標準E2Bへ戻してください。[形式・取り込み・実行環境](LOCAL_MODEL_IMPORT.md)。
 
-追加モデルは実験的です。形式が同じでも、実行エンジン、チャットテンプレート、量子化、メモリなどによって動作が変わります。E4Bや大きな追加モデルは容量・メモリ・待ち時間が増えます。問題があれば標準E2Bへ戻してください。
+## 音声・会話・同期
 
-## 音声とAPI
+標準音声は日本語VOICEVOXの5声です。Mac/iOSは日本語Irodoriの3声と英語Kokoroの6声を任意取得できます。Windows/Androidの端末内Irodoriは未対応です。Windows NVIDIA向けIrodoriは[Backend Console](BACKEND_ASSET_DOWNLOADS.md)で取得する別経路です。[音声データ](LOCAL_AI_ASSETS.md)。
 
-標準の読み上げは日本語VOICEVOXの5声です。iOSではOS音声も使えます。Mac・iOSは設定から日本語Irodoriの3声と英語Kokoroの6声を任意取得できます。[AI・音声データ](LOCAL_AI_ASSETS.md)。Windows・Androidの端末内Irodoriは未対応です。
+端末内会話にBackendは不要です。OpenAI APIにはネット接続・APIキー・API利用料金が必要で、ChatGPTの契約とは別です。会話モデルと音声エンジンは独立して選びます。Realtime等は実験的な機能です。
 
-Windows NVIDIAのIrodoriは端末内音声ではなく、[Backend Consoleから取得](BACKEND_ASSET_DOWNLOADS.md)して利用します。手動導入用の固定追加ZIPは旧タグの検証済み資産を再利用しています。[配布一覧](DOWNLOADS.md) / [Windows Irodori](IRODORI_TTS_WINDOWS_NVIDIA.md)。
+Backend接続・端末登録により、対応アプリ間でキャラクターの人格・記憶・履歴を共有できます。Direct APIとBackendのキー設定は別です。[Backendの使い方](BACKEND_CONSOLE.md) / [更新手順](BACKEND_UPDATE.md)。Companion v2や外部agentの試験を、既存同期の製品対応と混同しないでください。
 
-OpenAI APIにはインターネット接続、APIキー、API利用料金が必要です。AIと読み上げの選択は独立しています。
+VRM 0.x / 1.0を取り込めます。VRChat固有の衣装メニュー・PhysBone・独自シェーダーの完全再現は保証しません。[アバターの準備](AVATAR_IMPORT.md)。Mac版はad-hoc署名で、Developer ID署名・公証は未提供です。
 
-## Backendと同期
+## 未確認の範囲
 
-PCのBackendでAI・追加音声を設定し、端末登録後にキャラクターの人格・記憶・履歴を共有できます。公開iOS版もBackend接続と端末同期に対応します。必要な操作が見当たらない旧アプリ・Backendは更新してください。アプリのDirect APIキーとBackendのキーは別々に設定します。[Backendの使い方](BACKEND_CONSOLE.md) / [安全な更新](BACKEND_UPDATE.md)。
+Windows最新版の初回取得・Backend更新/失敗復元・CPU音声認識・追加モデル切替・VRM取り込みは、実機での受入を継続する項目です。Macの成功やWindows用クロスビルド成功をWindows全体の合格とは扱いません。iPad、Android、全モデル・全音声の個別受入も完了していません。
 
-端末内AI・端末内音声を使うだけならBackendの起動は不要です。Aivis・Irodori等の追加音声エンジンには別途導入が必要です。Realtimeなどの追加機能は実験的です。
-
-## アバター
-
-VRM 0.x / 1.0を読み込めます。VRChatの衣装メニュー・独自シェーダー・PhysBoneなどが、そのまま再現されるわけではありません。[VRMの準備](AVATAR_IMPORT.md)。
-
-## 検証範囲
-
-現在の公開Releaseの検証範囲は[Release notes](DOWNLOADS.md#更新履歴--release-notes)を確認してください。Windowsの追加モデル取り込みやBackend自動取得には、実機受入が未完了の経路があります。過去の成功例やMacの試験を、そのまま全Windows環境・全モデルの保証とは扱いません。Mac版はad-hoc署名で、Developer ID署名・公証は未提供です。
-
-## English
-
-Get published apps and matching Backend bundles from [Downloads](DOWNLOADS.md). Mac targets Apple Silicon; Windows targets 64-bit systems. Both provide E2B and optional E4B. Mac additionally imports single-file GGUF and compatible LiteRT-LM; the published Windows app imports compatible LiteRT-LM and does not bundle GGUF execution. Model import on iOS is implemented and tested in development builds, but is not included in the currently announced App Store release. There is no public Android app. See [model import](LOCAL_MODEL_IMPORT.md) for formats and runtime limitations.
-
-iOS requires iOS 26 and includes standard data. Mac/iOS offer optional Japanese Irodori and English Kokoro downloads. Windows NVIDIA Irodori runs through the Backend, with [Console acquisition](BACKEND_ASSET_DOWNLOADS.md#english). The desktop and published iOS apps support Backend connections and paired character sync. API keys and charges apply to OpenAI API. Additional models are experimental; consult the current release notes for device-validation limits. Source changes do not update installed binaries.
+English: Desktop v0.2.6-beta.1 and iOS 0.2.7 are published. Mac/iOS accept single-file GGUF and compatible LiteRT-LM; Windows accepts compatible LiteRT-LM only, with its GGUF runtime still unbundled. Android has no public app. Native acceptance is narrower than platform build or publication status. Extra models remain experimental. macOS Developer ID signing/notarization is not provided.

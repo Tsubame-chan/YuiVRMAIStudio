@@ -14,7 +14,7 @@ The importer currently accepts files up to **32 GiB** and reserves **512 MiB** o
 
 Changing the chat model keeps the character, memory, voice configuration, and standard speech recognition. Select the standard model to return to it. To remove an imported model, first select another model, then open its details and remove the app's copy. Standard files and the original selected file are kept.
 
-The [published desktop apps](DOWNLOADS.md) include the feature with the platform limits above. The released iOS app does not yet include model import; the iOS implementation is a development-build feature. See [device compatibility](RUNTIME_SUPPORT.md) for publication status. Device acceptance is recorded separately.
+Desktop v0.2.6-beta.1 and published iOS 0.2.7 include the feature with the platform limits above. Earlier iOS 0.2.6 does not include it. Publication was rechecked on 2026-12-02; device acceptance is recorded separately.
 
 The popup has **Models**, **Add**, and **Settings** tabs. Model rows show selection separately from actions; only the list scrolls. Closing returns to the existing settings draft. Model settings retain unsaved edits across tabs, separately for each model and Talk/Work; closing the model panel discards unsaved edits. On desktop, Cmd/Ctrl+Shift+M opens the panel, Cmd/Ctrl+1–3 changes tabs, Cmd/Ctrl+O opens the picker, and Cmd/Ctrl+S invokes the primary action.
 

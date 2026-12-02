@@ -4,7 +4,7 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-runtime/
+/runtime/
 !unity/Assets/App/Scripts/LocalAI/Runtime/
 !unity/Assets/App/Scripts/LocalAI/Runtime/**
 handoff_prompt_*.md
