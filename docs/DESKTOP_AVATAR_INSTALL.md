@@ -1,6 +1,6 @@
 # Desktop avatar installation entry point
 
-This source adds protocol v1 for local avatar installers. It is **not present in the published Desktop v0.2.6-beta.1**. A compatible app contains `StreamingAssets/YuiAvatarInstallProtocol.json`. Existing releases can already import VRM through My characters and retain owned copies across ordinary updates.
+Desktop v0.2.6-beta.2 adds protocol v1 for local avatar installers. Desktop v0.2.6-beta.1 and earlier do not contain it. A compatible app contains `StreamingAssets/YuiAvatarInstallProtocol.json`. Existing releases can already import VRM through My characters and retain owned copies across ordinary updates.
 
 With the app closed, launch a compatible Mac/Windows executable with one argument:
 

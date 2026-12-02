@@ -33,8 +33,8 @@
 
 | お使いの端末 | 入手先 |
 | --- | --- |
-| Mac | [macOS版 ZIP](https://github.com/Tsubame-chan/YuiVRMAIStudio/releases/download/v0.2.6-beta.1/YuiVRMAIStudio_MacOSPublicBeta_v0.2.6-beta.1_macos.zip)（Apple Silicon向け） |
-| Windows | [Windows版 ZIP](https://github.com/Tsubame-chan/YuiVRMAIStudio/releases/download/v0.2.6-beta.1/YuiVRMAIStudio_WindowsPublicBeta_v0.2.6-beta.1_windows.zip) |
+| Mac | [macOS版 ZIP](https://github.com/Tsubame-chan/YuiVRMAIStudio/releases/download/v0.2.6-beta.2/YuiVRMAIStudio_MacOSPublicBeta_v0.2.6-beta.2_macos.zip)（Apple Silicon向け） |
+| Windows | [Windows版 ZIP](https://github.com/Tsubame-chan/YuiVRMAIStudio/releases/download/v0.2.6-beta.2/YuiVRMAIStudio_WindowsPublicBeta_v0.2.6-beta.2_windows.zip) |
 | iPhone / iPad | iOS 26以降。[App Store](https://apps.apple.com/jp/app/id6815341780)（日本向け無料版） |
 
 [Release一覧・Backend ZIP・チェックサム](docs/DOWNLOADS.md)。ZIPを展開して起動し、初回の案内に沿って必要データを取得してください。約2.5GBの通信と展開用の空き容量が必要です。Mac版はDeveloper ID署名・公証に未対応です。起動手順は[Mac](docs/MAC_PUBLIC_BETA.md) / [Windows](docs/SETUP_GUIDE.md)へ。
