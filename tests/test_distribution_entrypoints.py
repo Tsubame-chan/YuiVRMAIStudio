@@ -23,6 +23,24 @@ def load_script(name):
 
 
 class DistributionEntrypointTests(unittest.TestCase):
+    def test_root_runtime_ignore_keeps_unity_runtime_assets_publishable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(["git", "init", "--quiet", str(root)], check=True)
+            shutil.copy2(ROOT / ".gitignore", root / ".gitignore")
+            paths = ["runtime/private-probe.txt",
+                     "unity/Assets/ChatdollKit/Prefabs/Runtime/SimpleCamera.prefab",
+                     "unity/Assets/App/Scripts/LocalAI/Runtime/YuiDesktopInferenceProcess.cs"]
+            for path in paths:
+                p = root / path
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("synthetic")
+            result = subprocess.run(
+                ["git", "-c", "core.ignorecase=true", "-C", str(root),
+                 "check-ignore", "--no-index", *paths],
+                capture_output=True, text=True, check=True)
+            self.assertEqual([paths[0]], result.stdout.splitlines())
+
     def test_compose_context_contains_every_docker_copy_source(self):
         compose = ROOT / "deploy/docker-compose.server.yml"
         text = compose.read_text()
