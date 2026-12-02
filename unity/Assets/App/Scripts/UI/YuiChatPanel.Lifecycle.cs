@@ -161,10 +161,15 @@ namespace YuiPhysicalAI.UI
 
         private async void Start()
         {
+            var installingAvatar = System.Array.Exists(Environment.GetCommandLineArgs(), a => a.StartsWith(YuiAvatarInstallRequest.Argument, StringComparison.Ordinal));
+            if (installingAvatar) UnityEngine.Debug.Log("Yui avatar install: startup.");
             FocusDesktopComposer();
             MigrateRecentDialogue();
             YuiPhysicalAI.LocalAI.YuiLocalModelSelection.MigrateInstalledChoice();
+            if (installingAvatar) UnityEngine.Debug.Log("Yui avatar install: restoring view.");
             await RestoreConversationViewAsync();
+            if (installingAvatar) UnityEngine.Debug.Log("Yui avatar install: importing.");
+            await ImportStartupAvatarAsync();
             YuiTutorial.ShowIfNeeded(OfferFirstRunEnglishVoice);
             YuiLocalModelMenu.ResumeConsentedDownload(this);
             if (ShouldMonitorBackend())
