@@ -8,7 +8,21 @@ namespace YuiPhysicalAI.Avatar {
  public static class YuiAvatarLibrary {
   [Serializable] public sealed class Appearance { public string name; public string file; }
   [Serializable] public sealed class Entry { public string id; public string name; public string file; public List<Appearance> appearances; }
-  public static string DirectoryPath => Path.Combine(Application.persistentDataPath,"AvatarLibrary");
+  public static string DirectoryPath {
+   get {
+    var current=Path.Combine(Application.persistentDataPath,"AvatarLibrary");
+#if UNITY_STANDALONE && !UNITY_EDITOR
+    var key="Yui.AvatarLibrary.Root.app."+Application.identifier;
+    var remembered=PlayerPrefs.GetString(key,"");
+    var selected=PlayerPrefs.GetString(YuiPhysicalAI.Core.YuiPrefsKeys.CustomVrmPath,"");
+    var resolved=YuiAvatarLibraryPath.Resolve(current,remembered,selected);
+    if(remembered!=resolved){PlayerPrefs.SetString(key,resolved);PlayerPrefs.Save();}
+    return resolved;
+#else
+    return current;
+#endif
+   }
+  }
   public static List<Entry> Read() {
    try { return new YuiAvatarLibraryStore(DirectoryPath).Read(); }
    catch(Exception ex) { Debug.LogWarning("Avatar library index: " + ex.Message); return new List<Entry>(); }
