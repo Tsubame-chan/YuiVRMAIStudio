@@ -223,7 +223,7 @@ namespace YuiPhysicalAI.Avatar
 
             if (avatarController != null)
             {
-                if (YuiStageMotion.PreviewEnabled && animator != null)
+                if (Core.YuiAnimationCatalog.ConversationMotionEnabled && animator != null)
                 {
                     var stage = activeAvatar.GetComponent<YuiStageMotion>() ?? activeAvatar.AddComponent<YuiStageMotion>();
                     stage.Bind(animator, activeAvatar == demoAvatar || activeAvatar == distributionAvatar);

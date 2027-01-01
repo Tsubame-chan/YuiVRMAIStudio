@@ -109,7 +109,7 @@ namespace YuiPhysicalAI.LocalAI
 
         private static YuiLocalAiChatRequest ToLocalChatRequest(ChatRequest request) => new YuiLocalAiChatRequest
         {
-            RequestAvatarCues = Core.YuiAnimationCatalog.StagePreviewEnabled,
+            RequestAvatarCues = Core.YuiAnimationCatalog.ConversationMotionEnabled,
             RequestId = request?.RequestId,
             LanguageCode = request?.LanguageCode ?? "ja",
             UserId = request?.UserId,
