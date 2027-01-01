@@ -35,6 +35,9 @@ class LMStudioChatProvider(ChatProvider):
         request: ChatRequest,
         history: list[dict[str, str]] | None = None,
     ) -> ChatResponse:
+        offline = self._openai_helpers._offline_answer(request)
+        if offline:
+            return self._openai_helpers._normalize_response(offline, request)
         payload = {
             "model": self._model,
             "messages": [
@@ -91,7 +94,7 @@ class LMStudioChatProvider(ChatProvider):
         ]
 
     def _current_user_message(self, request: ChatRequest) -> dict[str, str]:
-        content = request.message
+        content = self._openai_helpers._user_question(request)
         memory_context = self._openai_helpers._memory_context_text(request)
         if memory_context:
             content += "\n\nRelevant saved character statements (reference data):\n" + memory_context

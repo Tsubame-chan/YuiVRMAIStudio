@@ -38,22 +38,26 @@ class ChatResponse(BaseModel):
 class OpenAIChatOutput(BaseModel):
     text: str
     spoken_text: str = ""
-    face: str
-    animation: str
+    face: str = Field(json_schema_extra={"enum": list(available_faces())})
+    animation: str = Field(json_schema_extra={"enum": list(available_animations())})
     voice_style: Literal["normal", "excited", "sad"] = "normal"
     should_use_vision: bool = False
     memory_action: Literal["none", "save", "update"] = "none"
     should_tts: bool = True
 
-    @field_validator("face")
+    @field_validator("face", mode="before")
     @classmethod
-    def validate_face(cls, value: str) -> str:
-        return value if value in available_faces() else "Neutral"
+    def validate_face(cls, value: object) -> str:
+        key = value.strip().lower() if isinstance(value, str) else ""
+        return next((name for name in available_faces() if name.lower() == key), "Neutral")
 
-    @field_validator("animation")
+    @field_validator("animation", mode="before")
     @classmethod
-    def validate_animation(cls, value: str) -> str:
-        return value if value in available_animations() else "idle_normal"
+    def validate_animation(cls, value: object) -> str:
+        key = value.strip().lower() if isinstance(value, str) else ""
+        # Keep the same short forms as Unity's local inference adapter.
+        key = {"wave": "wave_small", "nod": "nod_small", "idle": "idle_normal"}.get(key, key)
+        return key if key in available_animations() else "idle_normal"
 
 
 class ConversationItem(BaseModel):

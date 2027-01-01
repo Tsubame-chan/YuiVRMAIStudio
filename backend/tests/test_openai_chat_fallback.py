@@ -96,7 +96,8 @@ def test_foreground_app_context_text() -> None:
 
 
 def test_instructions_require_concrete_search_results_without_raw_urls() -> None:
-    instructions = make_provider()._instructions()
+    provider = make_provider()
+    instructions = provider._instructions() + provider._search_instructions()
 
     assert "concrete results" in instructions
     assert "3 to 6 useful candidates" in instructions

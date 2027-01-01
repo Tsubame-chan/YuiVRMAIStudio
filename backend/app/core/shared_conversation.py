@@ -229,8 +229,9 @@ async def shared_chat(store, settings, character, body: SharedChat):
         if row:
             if row["signature"] != signature: raise HTTPException(409, "同じ依頼IDで異なる内容は送れません。")
             return ChatResponse.model_validate_json(row["response"])
-    if v2_backend and any(x["kind"] == "history" and x["id"].startswith("backend:" + body.request_id + ":")
-                          for x in state["items"]):
+    # An invalidated cache can still have history rows or tombstones in either store.
+    if any(x["kind"] == "history" and x["id"].startswith("backend:" + body.request_id + ":")
+           for x in state["items"]):
         raise HTTPException(409, "この依頼IDの以前の応答は失効しました。新しい依頼IDで送ってください。")
     profiles = {x["id"]: x["value"]["text"] for x in state["items"] if x["kind"] == "profile" and not x["deleted"]}
     history = [x for x in state["items"] if x["kind"] == "history" and not x["deleted"] and x["value"]["conversation_id"] == body.session_id]
@@ -282,6 +283,11 @@ async def shared_chat(store, settings, character, body: SharedChat):
         if row:
             if row["signature"] != signature: raise HTTPException(409, "同じ依頼IDで異なる内容は送れません。")
             return ChatResponse.model_validate_json(row["response"])
+        # A forgotten fact may already be present in the generated reply. Match
+        # the v2 writer's revision check under the same lock as the v1 write.
+        current = db.execute("SELECT revision FROM sync_characters WHERE id=?", (character,)).fetchone()
+        if not current or current["revision"] != state["revision"]:
+            raise HTTPException(409, "応答中に共有データが変更されました。もう一度送信してください。")
         put_items(db, store, character, values)
         db.execute("INSERT INTO sync_backend_responses VALUES(?,?,?,?)", (character, body.request_id, signature, response.model_dump_json()))
     return response

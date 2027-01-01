@@ -17,6 +17,16 @@ namespace YuiPhysicalAI.LocalAI
                 .OrderBy(pack => pack.Priority)
                 .ThenBy(pack => pack.Id, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+
+            // Vision and transcription share the chat model. A truncated download
+            // must not be accepted through an alias of the same reviewed file.
+            foreach (var pack in this.packs)
+            {
+                if (pack.FileBytes != 0 || pack.Format != "litert-lm" || string.IsNullOrEmpty(pack.RuntimeModelRef)) continue;
+                var shared = this.packs.FirstOrDefault(p => p.FileBytes > 0 && p.ModelId == pack.ModelId &&
+                    p.RuntimeModelRef == pack.RuntimeModelRef && p.Provider == pack.Provider);
+                if (shared != null) pack.FileBytes = shared.FileBytes;
+            }
         }
 
         public IReadOnlyList<YuiLocalAiModelPack> Packs => packs;
@@ -66,6 +76,8 @@ namespace YuiPhysicalAI.LocalAI
                         RuntimeModelRef = "gemma-4-E4B-it.litertlm",
                         SupportsThinking = true, SupportsSpeculativeDecoding = true,
                         ThinkingTokenBudget = 128, WorkThinkingTokenBudget = 768, TalkOutputTokenBudget = 512,
+                        FileBytes = 3659530240L,
+                        DownloadUrl = "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/f254b5ba6e36f7d89cc7892e268e9877bc20f0a0/gemma-4-E4B-it.litertlm",
                         Sha256 = "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0",
                         AppleAssetPackId = "yui-gemma-e4b-v1",
                         DeploymentKind = YuiLocalAiDeploymentKind.OnDeviceEmbedded,
@@ -96,6 +108,8 @@ namespace YuiPhysicalAI.LocalAI
                         SupportsThinking = true,
                         ThinkingTokenBudget = 128, WorkThinkingTokenBudget = 768, TalkOutputTokenBudget = 512,
                         WorkOutputTokenBudget = 1536,
+                        FileBytes = 2588147712L,
+                        DownloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/0cf3bf1bda4b23e529296ca85ea8ba97807e027c/gemma-4-E2B-it.litertlm",
                         Sha256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
                         DeploymentKind = YuiLocalAiDeploymentKind.OnDeviceEmbedded,
                         Capabilities = new[]

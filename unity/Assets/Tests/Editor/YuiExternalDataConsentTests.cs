@@ -16,6 +16,19 @@ namespace YuiPhysicalAI.Tests.Editor
         [SetUp] public void SetUp() { existed = PlayerPrefs.HasKey(Ledger); previous = PlayerPrefs.GetString(Ledger); YuiExternalDataConsent.RevokeAll(); }
         [TearDown] public void TearDown() { if (existed) PlayerPrefs.SetString(Ledger, previous); else PlayerPrefs.DeleteKey(Ledger); PlayerPrefs.Save(); }
 
+        [Test] public void RevokingScheduleLookupKeepsOtherGrants()
+        {
+            const string timetable = "https://api.transit.ls8h.com/api/v1/plan";
+            const string forecast = "https://www.jma.go.jp/bosai/forecast";
+            YuiExternalDataConsent.Grant(YuiExternalDataConsent.OpenAiDestination);
+            YuiExternalDataConsent.Grant(timetable);
+            YuiExternalDataConsent.Grant(forecast);
+            YuiExternalDataConsent.Revoke(timetable);
+            Assert.IsFalse(YuiExternalDataConsent.HasPermission(timetable));
+            Assert.IsTrue(YuiExternalDataConsent.HasPermission(forecast));
+            Assert.IsTrue(YuiExternalDataConsent.HasPermission(YuiExternalDataConsent.OpenAiDestination));
+        }
+
         [Test] public void PermissionIsExplicitAndScopedToTheExactServer()
         {
             Assert.IsFalse(YuiExternalDataConsent.HasPermission("https://api.openai.com"));

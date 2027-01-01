@@ -25,6 +25,7 @@ namespace YuiPhysicalAI.Avatar
         private readonly Dictionary<string, int> blendShapeIndices =
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly float[] samples = new float[256];
+        private GameObject searchRoot;
         private Vrm10Instance vrm10Instance;
         private VRMBlendShapeProxy vrm0BlendShapeProxy;
         private float currentWeight;
@@ -52,6 +53,7 @@ namespace YuiPhysicalAI.Avatar
 
         private void Awake()
         {
+            if (searchRoot == null) searchRoot = gameObject;
             if (speechAudioSource == null)
             {
                 speechAudioSource = GetComponent<AudioSource>();
@@ -63,6 +65,7 @@ namespace YuiPhysicalAI.Avatar
 
         private void OnDisable()
         {
+            currentWeight = velocity = 0f;
             SetVisemes(0f, 0f, 0f, 0f, 0f);
         }
 
@@ -114,6 +117,9 @@ namespace YuiPhysicalAI.Avatar
 
         public void Configure(GameObject avatarRoot, AudioSource audioSource)
         {
+            if (searchRoot != avatarRoot || speechAudioSource != audioSource)
+                currentWeight = velocity = 0f;
+            searchRoot = avatarRoot;
             speechAudioSource = audioSource;
             vrm10Instance = null;
             vrm0BlendShapeProxy = null;
@@ -138,21 +144,23 @@ namespace YuiPhysicalAI.Avatar
                 }
             }
 
+            YuiAvatarPackageMetadata packageMetadata = null;
             if (avatarRoot != null && target == LipSyncTarget.DirectBlendShape)
             {
-                var packageMetadata = avatarRoot.GetComponent<YuiAvatarPackageMetadata>();
+                packageMetadata = avatarRoot.GetComponent<YuiAvatarPackageMetadata>();
                 if (packageMetadata != null)
                 {
-                    ApplyPackageViseme(packageMetadata, "aa", ref aaBlendShape, ref faceRenderer);
-                    ApplyPackageViseme(packageMetadata, "ih", ref ihBlendShape, ref faceRenderer);
-                    ApplyPackageViseme(packageMetadata, "ou", ref ouBlendShape, ref faceRenderer);
-                    ApplyPackageViseme(packageMetadata, "ee", ref eBlendShape, ref faceRenderer);
-                    ApplyPackageViseme(packageMetadata, "oh", ref ohBlendShape, ref faceRenderer);
+                    foreach (var vowel in new[] { "aa", "ih", "ou", "ee", "oh" })
+                    {
+                        if (!packageMetadata.TryGetViseme(vowel, out var owner, out _)) continue;
+                        faceRenderer = owner;
+                        break;
+                    }
                 }
                 faceRenderer = faceRenderer != null ? faceRenderer : FindFaceRenderer(avatarRoot);
             }
 
-            RebuildBlendShapeIndices();
+            RebuildBlendShapeIndices(packageMetadata);
             warnedMissingRenderer = false;
             Debug.Log(target == LipSyncTarget.Vrm10Expression
                 ? "YuiSimpleLipSync configured for VRM 1.0 Expression API."
@@ -166,22 +174,6 @@ namespace YuiPhysicalAI.Avatar
         public void SetSpeechAudioSource(AudioSource audioSource)
         {
             speechAudioSource = audioSource;
-        }
-
-        private static void ApplyPackageViseme(
-            YuiAvatarPackageMetadata metadata,
-            string vowel,
-            ref string blendShapeName,
-            ref SkinnedMeshRenderer renderer)
-        {
-            if (metadata != null && metadata.TryGetViseme(vowel, out var mappedRenderer, out var mappedBlendShape))
-            {
-                blendShapeName = mappedBlendShape;
-                if (renderer == null || renderer == mappedRenderer)
-                {
-                    renderer = mappedRenderer;
-                }
-            }
         }
 
         private float ReadVolume()
@@ -203,7 +195,7 @@ namespace YuiPhysicalAI.Avatar
                 return;
             }
 
-            faceRenderer = FindFaceRenderer(gameObject);
+            faceRenderer = FindFaceRenderer(searchRoot);
         }
 
         private SkinnedMeshRenderer FindFaceRenderer(GameObject root)
@@ -273,7 +265,7 @@ namespace YuiPhysicalAI.Avatar
             return score;
         }
 
-        private void RebuildBlendShapeIndices()
+        private void RebuildBlendShapeIndices(YuiAvatarPackageMetadata metadata = null)
         {
             blendShapeIndices.Clear();
             aaIndex = -1;
@@ -298,11 +290,15 @@ namespace YuiPhysicalAI.Avatar
                 blendShapeIndices[mesh.GetBlendShapeName(i)] = i;
             }
 
-            aaIndex = FindBlendShape(mesh, aaBlendShape, AaBlendShapeCandidates);
-            ihIndex = FindBlendShape(mesh, ihBlendShape, IhBlendShapeCandidates);
-            ouIndex = FindBlendShape(mesh, ouBlendShape, OuBlendShapeCandidates);
-            eIndex = FindBlendShape(mesh, eBlendShape, EBlendShapeCandidates);
-            ohIndex = FindBlendShape(mesh, ohBlendShape, OhBlendShapeCandidates);
+            // Package mappings belong to this renderer only. Keep the serialized defaults for the next avatar.
+            string NameFor(string vowel, string fallback) =>
+                metadata != null && metadata.TryGetViseme(vowel, out var owner, out var mapped) && owner == faceRenderer
+                    ? mapped : fallback;
+            aaIndex = FindBlendShape(mesh, NameFor("aa", aaBlendShape), AaBlendShapeCandidates);
+            ihIndex = FindBlendShape(mesh, NameFor("ih", ihBlendShape), IhBlendShapeCandidates);
+            ouIndex = FindBlendShape(mesh, NameFor("ou", ouBlendShape), OuBlendShapeCandidates);
+            eIndex = FindBlendShape(mesh, NameFor("ee", eBlendShape), EBlendShapeCandidates);
+            ohIndex = FindBlendShape(mesh, NameFor("oh", ohBlendShape), OhBlendShapeCandidates);
 
             var fallbackIndex = aaIndex >= 0
                 ? aaIndex

@@ -1,6 +1,7 @@
 """The real launcher must expose the API while an optional voice is still starting."""
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import socket
@@ -14,7 +15,8 @@ import pytest
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS launcher")
-def test_backend_starts_before_delayed_voice_and_survives_closed_parent_pipes(tmp_path):
+@pytest.mark.parametrize("command_form", ["path", "command"])
+def test_backend_starts_before_delayed_voice_and_survives_closed_parent_pipes(tmp_path, command_form):
     root = Path(__file__).resolve().parents[2]
     scripts = tmp_path / "scripts"
     scripts.mkdir()
@@ -53,7 +55,7 @@ HTTPServer(("127.0.0.1",port), Handler).serve_forever()
     fake_python.write_text(f'#!/bin/bash\nif [[ \"$1\" == *run_backend.py ]]; then exec \"{sys.executable}\" \"{stub}\"; fi\nif [[ \"$1\" == *.py ]]; then exec \"{sys.executable}\" \"$@\"; fi\nexec "{sys.executable}" "{stub}" "$@"\n')
     fake_python.chmod(0o755)
     # This command records whether text chat was already online before waiting.
-    voice_command = tmp_path / "voice.sh"
+    voice_command = tmp_path / "voice service.sh"
     voice_command.write_text(f'''#!/bin/bash
 [[ -f '{ready_marker}' ]] || exit 12
 printf ready > '{voice_marker}'
@@ -66,7 +68,9 @@ exec '{sys.executable}' -m http.server {voice_port} --bind 127.0.0.1
            "BACKEND_PORT": str(backend_port), "VOICEVOX_PORT": str(existing_voice.server_port),
            "VOICEVOX_CPU_THREADS": "1", "AIVIS_ENABLE": "0", "IRODORI_ENABLE": "1",
            "IRODORI_BASE_URL": f"http://127.0.0.1:{voice_port}", "HTTP_TTS_HEALTH_ENDPOINT": "/",
-           "IRODORI_START_COMMAND": str(voice_command), "YUI_BACKEND_OWNERSHIP_FILE": str(ownership)}
+           "IRODORI_START_COMMAND": (str(voice_command) if command_form == "path"
+                                    else "exec /bin/bash " + shlex.quote(str(voice_command))),
+           "YUI_BACKEND_OWNERSHIP_FILE": str(ownership)}
     launcher = subprocess.Popen(["/bin/bash", str(scripts / "start_local_services_detached_macos.sh")],
                                 env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     # Same lifecycle as Unity disposing redirected streams after its startup window.

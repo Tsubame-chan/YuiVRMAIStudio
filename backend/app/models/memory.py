@@ -1,5 +1,7 @@
 from pydantic import BaseModel, Field
 
+MAX_MEMORY_CHARS = 20000
+
 
 class MemoryScope(BaseModel):
     user_id: str = "local_user"
@@ -8,7 +10,7 @@ class MemoryScope(BaseModel):
 
 class MemorySaveRequest(MemoryScope):
     user_id: str = "local_user"
-    content: str = Field(min_length=1, max_length=20000)
+    content: str = Field(min_length=1, max_length=MAX_MEMORY_CHARS)
     importance: int = Field(default=3, ge=1, le=5)
     tags: list[str] = Field(default_factory=list)
 

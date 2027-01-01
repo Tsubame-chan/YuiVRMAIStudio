@@ -177,6 +177,7 @@ namespace YuiPhysicalAI.Avatar
         private YuiAvatarExpressionDriver importedExpressions;
         private float faceReturnAt = -1f;
         private bool wasSpeaking;
+        internal YuiStageMotion StageMotion { get; set; }
 
         private void Awake()
         {
@@ -219,6 +220,7 @@ namespace YuiPhysicalAI.Avatar
         public void SetSpeechAudioSource(AudioSource audioSource)
         {
             speechAudioSource = audioSource;
+            if (StageMotion) StageMotion.Speech = audioSource;
             if (presenceAnimator != null)
             {
                 presenceAnimator.SetSpeechAudioSource(audioSource);
@@ -252,6 +254,7 @@ namespace YuiPhysicalAI.Avatar
             RebuildLookups();
             faceReturnAt = -1f;
             ApplyFace(neutralFace, false);
+            if (StageMotion) StageMotion.BindFace(faceRenderer);
             UpdateSpeakingState();
         }
 
@@ -262,6 +265,14 @@ namespace YuiPhysicalAI.Avatar
                 return;
             }
 
+            bool performing = StageMotion && StageMotion.isActiveAndEnabled;
+            string delivery = performing ? YuiSpeechPlan.Delivery(response.Face, response.Text) : response.Face;
+            if (!performing || !StageMotion.HandlesFace) ApplyFace(delivery, true);
+            if (performing)
+            {
+                StageMotion.React(response.Animation, delivery);
+                return;
+            }
             if (presenceAnimator == null)
             {
                 presenceAnimator = GetComponent<YuiPresenceAnimator>()
@@ -269,7 +280,6 @@ namespace YuiPhysicalAI.Avatar
                     ?? GetComponentInParent<YuiPresenceAnimator>();
             }
 
-            ApplyFace(response.Face, true);
             if (presenceAnimator != null)
             {
                 presenceAnimator.PlayBackendAnimation(response.Animation);

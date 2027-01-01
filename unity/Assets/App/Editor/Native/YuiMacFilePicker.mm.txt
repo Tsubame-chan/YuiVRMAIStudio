@@ -45,6 +45,7 @@ extern "C" int YuiMacFilePicker_Open(const char *mode, const char *title) {
     NSString *kind = [NSString stringWithUTF8String:mode ?: ""];
     yuiPanel.allowedFileTypes = [kind isEqualToString:@"image"]
         ? @[@"png", @"jpg", @"jpeg", @"webp", @"heic", @"heif"]
+        : [kind isEqualToString:@"document"] ? @[@"txt", @"md", @"csv", @"json", @"log", @"tsv", @"pdf", @"xlsx", @"docx", @"pptx"]
         : [kind isEqualToString:@"model"] ? @[@"gguf", @"litertlm"] : [kind isEqualToString:@"vrm"] ? @[@"vrm"] : @[@"vrm", @"zip"];
     yuiPanel.allowsOtherFileTypes = NO;
     void (^finished)(NSModalResponse) = ^(NSModalResponse response) {

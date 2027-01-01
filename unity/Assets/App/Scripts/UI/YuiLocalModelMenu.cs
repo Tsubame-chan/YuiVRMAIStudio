@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -201,7 +200,7 @@ namespace YuiPhysicalAI.UI
                 else {
                     if(Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.WindowsEditor)
                         await PrepareWindowsRuntime(panel,token);
-                    if(!YuiLocalModelSelection.Installed(pack)) await DownloadDesktop(pack,token);
+                    if(!YuiLocalModelSelection.Installed(pack)) await DownloadModelFile(pack,token);
                 }
                 if(!YuiLocalModelSelection.Installed(pack))throw new IOException("Model not found after download.");
                 if(WindowsRuntimeMissing)throw new IOException("Windows inference runtime is incomplete.");
@@ -235,25 +234,24 @@ namespace YuiPhysicalAI.UI
             if(!result.Success)throw new IOException(result.ErrorMessage);
         }
 
-        private static async Task DownloadDesktop(YuiLocalAiModelPack pack,CancellationToken token)
+        private static async Task DownloadModelFile(YuiLocalAiModelPack pack,CancellationToken token)
         {
             // Reviewed artifacts are verified before becoming visible to the runtime.
-            var hash=pack.Sha256;
-            if(string.IsNullOrWhiteSpace(hash))throw new IOException("Model registration needs a SHA-256 checksum.");
+            if(string.IsNullOrWhiteSpace(pack.Sha256) || !Uri.TryCreate(pack.DownloadUrl, UriKind.Absolute, out var url)
+                || url.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(url.UserInfo))
+                throw new IOException("Missing reviewed model download or checksum.");
             var destination=YuiLocalAiModelPathResolver.PersistentModelPath(pack);Directory.CreateDirectory(Path.GetDirectoryName(destination));
             var stage=destination+".download";
             try
             {
-                using(var request=UnityWebRequest.Get(string.IsNullOrEmpty(pack.DownloadUrl)?"https://huggingface.co/"+pack.ModelId+"/resolve/main/"+YuiLocalAiModelPathResolver.ModelFileName(pack):pack.DownloadUrl))
+                using(var request=UnityWebRequest.Get(url.AbsoluteUri))
                 {
                     request.downloadHandler=new DownloadHandlerFile(stage){removeFileOnAbort=true};var operation=request.SendWebRequest();
                     while(!operation.isDone){if(token.IsCancellationRequested)request.Abort();token.ThrowIfCancellationRequested();SetProgress(request.downloadProgress);await Task.Delay(100,token);}
                     if(request.result!=UnityWebRequest.Result.Success)throw new IOException(request.error);
                 }
                 banner.Set(downloadName+L(" · データを確認中…"," · Verifying…"));
-                var digest=await Task.Run(()=>{using var sha=SHA256.Create();using var file=File.OpenRead(stage);return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant();},token);
-                token.ThrowIfCancellationRequested();if(!string.Equals(digest,hash,StringComparison.OrdinalIgnoreCase))throw new IOException("Model checksum mismatch.");
-                if(!File.Exists(destination))File.Move(stage,destination);
+                await YuiLocalAiModelPathResolver.InstallVerifiedDownloadAsync(pack,stage,destination,token);
             }
             finally { if(File.Exists(stage))File.Delete(stage); }
         }

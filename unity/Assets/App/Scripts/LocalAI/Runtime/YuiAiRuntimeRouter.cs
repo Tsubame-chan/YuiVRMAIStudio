@@ -44,6 +44,24 @@ namespace YuiPhysicalAI.LocalAI
         {
             cancellationToken.ThrowIfCancellationRequested();
             var endpoint = SelectEndpoint != null ? await SelectEndpoint(YuiLocalAiCapability.Chat, cancellationToken) : YuiAiEndpoint.Backend;
+            return await SendResolvedChatAsync(request, endpoint, cancellationToken);
+        }
+
+        // A confirmed lookup is bound to the destination displayed in the dialog.
+        // A later health check or failover must not send excerpts to another model.
+        public async Task<ChatResponse> SendLookupAsync(ChatRequest request, YuiAiEndpoint endpoint, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (endpoint == YuiAiEndpoint.Backend) return await backendChat(request, token);
+            if (endpoint != YuiAiEndpoint.Local) throw new InvalidOperationException("Unsupported lookup destination.");
+            return await SendResolvedChatAsync(request, endpoint, token);
+        }
+
+        // A turn that already selected chat before image handling must not
+        // probe again here. Ordinary chat still uses the configured fallback.
+        internal async Task<ChatResponse> SendResolvedChatAsync(ChatRequest request, YuiAiEndpoint endpoint, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (endpoint == YuiAiEndpoint.DirectOpenAi && !(PreferLocal || PreferLocalChat))
                 return await (DirectChat ?? throw new InvalidOperationException("Direct OpenAI chat is unavailable."))(request, cancellationToken);
             var requiresLocal = PreferLocal || PreferLocalChat || endpoint == YuiAiEndpoint.Local;
@@ -91,6 +109,7 @@ namespace YuiPhysicalAI.LocalAI
 
         private static YuiLocalAiChatRequest ToLocalChatRequest(ChatRequest request) => new YuiLocalAiChatRequest
         {
+            RequestAvatarCues = Core.YuiAnimationCatalog.StagePreviewEnabled,
             RequestId = request?.RequestId,
             LanguageCode = request?.LanguageCode ?? "ja",
             UserId = request?.UserId,

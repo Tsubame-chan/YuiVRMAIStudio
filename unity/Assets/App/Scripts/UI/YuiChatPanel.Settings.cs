@@ -81,6 +81,7 @@ namespace YuiPhysicalAI.UI
             var previousConversationMode = conversationMode;
             conversationMode = NormalizeConversationMode(nextConversationMode ?? conversationMode);
             var conversationModeChanged = !string.Equals(previousConversationMode, conversationMode, StringComparison.OrdinalIgnoreCase);
+            if (conversationModeChanged) { ForgetToolSession(); ClearToolAttachment(); }
             ConfigureAiRuntimeRouter();
             irodoriVoiceGender = NormalizeIrodoriVoiceGender(nextIrodoriVoiceGender ?? irodoriVoiceGender);
             irodoriVoiceInstruct = NormalizeIrodoriVoiceInstruct(nextIrodoriVoiceInstruct ?? irodoriVoiceInstruct);
@@ -222,7 +223,10 @@ namespace YuiPhysicalAI.UI
         public void SetDirectOpenAiSettings(string apiKey, string model)
         {
             if(!CanSwitchLocalModel){SetStatus("処理を停止してからAPI設定を変更してください。");return;}
-            openAiApiKey = string.IsNullOrWhiteSpace(apiKey) ? string.Empty : apiKey.Trim();
+            var nextKey = string.IsNullOrWhiteSpace(apiKey) ? string.Empty : apiKey.Trim();
+            if (YuiApiKeyStore.IsRecovering) return;
+            if (nextKey != openAiApiKey) { ForgetToolSession(); ClearToolAttachment(); }
+            openAiApiKey = nextKey;
             openAiModel = YuiDirectOpenAiClient.NormalizeModel(model);
             directOpenAiClient = null;
             var keySaved = YuiApiKeyStore.Write(openAiApiKey);
@@ -534,7 +538,7 @@ namespace YuiPhysicalAI.UI
 
         public void SetSecretMode(bool enabled)
         {
-            if (enabled != secretMode) { retryChatMessage = null; if (HasStoppableComposerOperation) StopComposerOperation(); }
+            if (enabled != secretMode) { ForgetToolSession(); ClearToolAttachment(); retryChatMessage = null; if (HasStoppableComposerOperation) StopComposerOperation(); }
             secretMode = enabled;
             if (!secretMode) MigrateRecentDialogue();
             if(savedDataPanel!=null) Destroy(savedDataPanel);
@@ -581,6 +585,10 @@ namespace YuiPhysicalAI.UI
 
         public string[] GetMicrophoneDeviceOptions()
         {
+#if UNITY_IOS && !UNITY_EDITOR
+            // Settings are populated on launch. Only a user-initiated capture may ask for access.
+            if (!Application.HasUserAuthorization(UserAuthorization.Microphone)) return new[] { "Default" };
+#endif
             if (microphoneDeviceSelector == null)
             {
                 microphoneDeviceSelector = new YuiMicrophoneDeviceSelector(preferredRecordingFrequency);
@@ -590,6 +598,10 @@ namespace YuiPhysicalAI.UI
 
         public string[] GetLookCameraDeviceOptions()
         {
+#if UNITY_IOS && !UNITY_EDITOR
+            // Settings are populated on launch. Only a user-initiated capture may ask for access.
+            if (!Application.HasUserAuthorization(UserAuthorization.WebCam)) return new[] { "Disabled" };
+#endif
             var devices = WebCamTexture.devices;
             if (devices == null || devices.Length == 0)
             {

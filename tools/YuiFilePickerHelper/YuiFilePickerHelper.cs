@@ -25,6 +25,7 @@ internal static class YuiFilePickerHelper
         {
             dialog.Title = mode == "model" ? "Choose model file" : mode == "avatar"
                 ? "Open VRM or Unity Avatar Package ZIP"
+                : mode == "document" ? "Choose document"
                 : mode == "vrm" ? "Open Custom VRM"
                 : "Analyze image with Yui Vision";
             dialog.CheckFileExists = true;
@@ -33,6 +34,7 @@ internal static class YuiFilePickerHelper
             dialog.RestoreDirectory = true;
             dialog.Filter = mode == "model" ? "LLM files (*.gguf;*.litertlm)|*.gguf;*.litertlm" : mode == "avatar"
                 ? "Avatar files (*.vrm;*.zip)|*.vrm;*.zip|VRM files (*.vrm)|*.vrm|Unity Avatar Package ZIP (*.zip)|*.zip|All files (*.*)|*.*"
+                : mode == "document" ? "Documents (*.txt;*.md;*.csv;*.json;*.log;*.tsv;*.pdf;*.xlsx;*.docx;*.pptx)|*.txt;*.md;*.csv;*.json;*.log;*.tsv;*.pdf;*.xlsx;*.docx;*.pptx"
                 : mode == "vrm" ? "VRM files (*.vrm)|*.vrm|All files (*.*)|*.*"
                 : "Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg";
 

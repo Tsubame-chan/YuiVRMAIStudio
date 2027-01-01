@@ -130,7 +130,7 @@ namespace YuiPhysicalAI.UI
             if(localModelSettingsOpen)return;
 #endif
 #if UNITY_STANDALONE || UNITY_EDITOR
-            if (chatPanel != null && chatPanel.HasSavedDataPanel) return;
+            if (chatPanel != null && (chatPanel.HasSavedDataPanel || chatPanel.HandleWorkDialogKeys())) return;
             if((Input.GetKey(KeyCode.LeftCommand)||Input.GetKey(KeyCode.RightCommand)||Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl))
                 && (Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift)) && Input.GetKeyDown(KeyCode.M)) {
                 if(settingsRoot!=null&&!settingsRoot.activeSelf)Show();

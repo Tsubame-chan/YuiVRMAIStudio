@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using YuiPhysicalAI.Core;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -8,38 +8,68 @@ namespace YuiPhysicalAI.LocalAI
 {
     public static class YuiLocalAiResponseNormalizer
     {
-        private static readonly HashSet<string> Faces = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "Neutral",
-            "Joy",
-            "Fun",
-            "Angry",
-            "Sorrow",
-            "Surprised"
-        };
+        // Only the beginning of a model response is a control channel. In particular,
+        // Work documents, markdown examples and quoted tags inside the reply are data.
+        private static readonly Regex Header = new Regex(
+            @"\A\[\s*(face|anim(?:ation)?)\s*[:=]\s*([^\[\]\r\n]{1,48})\s*\](?!\()",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        private static readonly Regex BareMotion = new Regex(
+            @"\A([a-zA-Z_]{2,32})\s*(?:\r?\n|$)", RegexOptions.CultureInvariant);
 
-        private static readonly HashSet<string> Animations = new HashSet<string>(StringComparer.Ordinal)
+        public static void ReadAvatarCues(YuiLocalAiChatResponse response)
         {
-            "idle_normal",
-            "idle_relaxed",
-            "nod_small",
-            "nod_big",
-            "wave_small",
-            "wave_big",
-            "thinking",
-            "surprised_body",
-            "happy_body",
-            "troubled_body",
-            "proud_pose",
-            "tsukkomi_point",
-            "look_away",
-            "talk_gesture_small"
-        };
+            string text = (response.Text ?? "").TrimStart();
+            bool face = false, motion = false;
+            for (int i = 0; i < 2; i++)
+            {
+                var tag = Header.Match(text);
+                if (!tag.Success) break;
+                var value = tag.Groups[2].Value;
+                if (tag.Groups[1].Value.Equals("face", StringComparison.OrdinalIgnoreCase))
+                {
+                    response.Face = NormalizeFace(value);
+                    face = true;
+                }
+                else
+                {
+                    response.Animation = NormalizeAnimation(value);
+                    motion = true;
+                }
+                text = text.Substring(tag.Length).TrimStart();
+            }
+            // Gemma E2B occasionally produces "[face:Neutral]idle_normal" on line
+            // one. Accept only a standalone known action, never arbitrary prose.
+            if (face || motion)
+            {
+                var bare = BareMotion.Match(text);
+                if (bare.Success)
+                {
+                    string raw = bare.Groups[1].Value;
+                    var canonical = NormalizeAnimation(raw);
+                    if (raw.Equals(canonical, StringComparison.OrdinalIgnoreCase) && (raw.Contains("_") || !motion))
+                    {
+                        response.Animation = canonical;
+                        motion = true;
+                        text = text.Substring(bare.Length).TrimStart();
+                    }
+                }
+            }
+            // Some small models echo the selected cue at the end of an answer.
+            // Only remove an exact duplicate, and never strip an example in code.
+            if (motion && text.IndexOf('`') < 0 && !text.StartsWith("{", StringComparison.Ordinal))
+            {
+                string echo = "[" + response.Animation + "]";
+                if (text.EndsWith(echo, StringComparison.OrdinalIgnoreCase))
+                    text = text.Substring(0, text.Length - echo.Length).TrimEnd();
+            }
+            response.Text = text;
+        }
 
-        public static YuiLocalAiChatResponse NormalizeChat(YuiLocalAiChatResponse response, bool workMode = false)
+        public static YuiLocalAiChatResponse NormalizeChat(YuiLocalAiChatResponse response, bool workMode = false, bool readCues = false)
         {
             response = response ?? new YuiLocalAiChatResponse();
             response.Text = ExtractFinalAnswer(response.Text);
+            if (readCues) ReadAvatarCues(response);
             var parsed = workMode ? null : TryParseEmbeddedChatJson(response.Text);
             if (parsed != null)
             {
@@ -106,7 +136,7 @@ namespace YuiPhysicalAI.LocalAI
             }
 
             var trimmed = value.Trim();
-            foreach (var face in Faces)
+            foreach (var face in YuiAnimationCatalog.FaceNames)
             {
                 if (string.Equals(trimmed, face, StringComparison.OrdinalIgnoreCase))
                 {
@@ -140,7 +170,7 @@ namespace YuiPhysicalAI.LocalAI
                 return "nod_small";
             }
 
-            foreach (var animation in Animations)
+            foreach (var animation in YuiAnimationCatalog.AnimationNames)
             {
                 if (string.Equals(trimmed, animation, StringComparison.OrdinalIgnoreCase))
                 {

@@ -23,6 +23,7 @@ namespace YuiPhysicalAI.UI
         private string historyCharacter;
         private string historyMode;
         private string historySession;
+        private string historyQuery = "";
 
         private YuiTextArchive ConversationArchive(string character)
         {
@@ -33,10 +34,38 @@ namespace YuiPhysicalAI.UI
 
         private void OpenHistory()
         {
+            historyQuery = "";
             historyCharacter = ChatCharacterId(); historyMode = chatInteractionMode;
             historySession = ChatSessionId(historyCharacter);
             historyPage = 0; savedHistory = backendHistory = false; historySnapshot = -1;
             ShowHistory();
+        }
+
+        private void FilterHistory(string query)
+        {
+            historyQuery = (query ?? "").Trim();
+            historyPage = 0;
+            historySnapshot = -1;
+            ShowHistory();
+        }
+
+        private void OpenHistorySearch(Transform root, bool saved)
+        {
+            if (!root || secretMode || backendHistory || WorkActionDialogOpen) return;
+            var dialog = OpenWorkDialog(YuiSimpleDialog.L("本文を検索", "Search text"), saved
+                ? YuiSimpleDialog.L("この端末の保存済み回答を検索します。","Search saved answers on this device.")
+                : YuiSimpleDialog.L("この端末にある、この相手との会話を検索します。","Search chats with this character on this device."));
+            var field = dialog.AddInput(YuiSimpleDialog.L("キーワード","Keyword"), historyQuery, _ => {}, false);
+            field.textComponent.supportRichText = false;
+            dialog.AddFooterButton(YuiSimpleDialog.L("検索する","Search"), () => {
+                var query = field.text;
+                dialog.Close();
+                if (root && root.gameObject == savedDataPanel && !secretMode && !backendHistory && savedHistory == saved)
+                    FilterHistory(query);
+            }, true);
+            dialog.FitToContent(440);
+            field.Select();
+            field.ActivateInputField();
         }
 
         private async void ShowHistory()
@@ -50,14 +79,26 @@ namespace YuiPhysicalAI.UI
             var root = CreateSavedDataPanel("History");
             var character = historyCharacter ?? ChatCharacterId();
             var isSaved = savedHistory; var isBackend = backendHistory; var pageNumber = historyPage;
+            var query = secretMode || isBackend ? "" : historyQuery;
+            bool filtered = query.Length > 0;
             var archive = ConversationArchive(character); var store = ResultStore;
-            ComposerButton(root,"Conversations","Conversations",()=> { savedHistory=backendHistory=false;historyPage=0;historySnapshot=-1;ShowHistory(); },.03f,.77f,.49f,.85f);
-            ComposerButton(root,"SavedAnswers","Saved answers",()=> { savedHistory=true;backendHistory=false;historyPage=0;ShowHistory(); },.51f,.77f,.97f,.85f);
+            ComposerButton(root,"Conversations","Conversations",()=> { savedHistory=backendHistory=false;FilterHistory(""); },.03f,.77f,.49f,.85f);
+            ComposerButton(root,"SavedAnswers","Saved answers",()=> { savedHistory=true;backendHistory=false;FilterHistory(""); },.51f,.77f,.97f,.85f);
             if(isSaved) ComposerButton(root,"SavedScope","すべての保存済み回答",()=>{},.03f,.68f,.97f,.755f).interactable=false;
             else ComposerButton(root,"HistoryCharacter","会話相手: " + HistoryCharacterName(character) + " ▾",ShowHistoryCharacterSelector,.03f,.68f,.97f,.755f);
             root.Find(isSaved ? "SavedAnswers" : "Conversations").GetComponent<Image>().color=YuiUiTheme.Selected;
-            if (!isSaved && !isBackend)
-                ComposerButton(root,"DeleteHistory","履歴をまとめて削除",ShowHistoryDeletion,.03f,.205f,.97f,.27f);
+            if (!isBackend && !secretMode)
+            {
+                var label = filtered ? YuiSimpleDialog.L("検索 · ","Search · ") +
+                    (query.Length > 12 ? query.Substring(0,12) + "…" : query) : YuiSimpleDialog.L("本文を検索","Search text");
+                var search = ComposerButton(root,"SearchHistory",label,()=>OpenHistorySearch(root,isSaved),
+                    .03f,.205f,filtered ? .70f : isSaved ? .97f : .49f,.27f,false);
+                search.GetComponentInChildren<Text>().supportRichText = false;
+                if (filtered)
+                    ComposerButton(root,"ClearSearch",YuiSimpleDialog.L("解除","Clear"),()=>FilterHistory(""),.73f,.205f,.97f,.27f,false);
+                else if (!isSaved)
+                    ComposerButton(root,"DeleteHistory","履歴をまとめて削除",ShowHistoryDeletion,.51f,.205f,.97f,.27f);
+            }
             if (secretMode && !isSaved)
             {
                 ComposerButton(root,"Private","History is hidden in Secret mode",()=>{},.04f,.36f,.96f,.66f).interactable=false;
@@ -77,16 +118,16 @@ namespace YuiPhysicalAI.UI
                 {
                     if (!isSaved && historySnapshot < 0) historySnapshot=archive.Length;
                     var snapshot=historySnapshot;
-                    page=await Task.Run(()=>isSaved ? store.Page(pageNumber*HistoryPageSize,HistoryPageSize) : archive.ReadPage(pageNumber*HistoryPageSize,HistoryPageSize,null,snapshot));
+                    page=await Task.Run(()=>isSaved ? store.Page(pageNumber*HistoryPageSize,HistoryPageSize,query) : archive.ReadPage(pageNumber*HistoryPageSize,HistoryPageSize,null,snapshot,query));
                 }
                 if(root==null || savedDataPanel!=root.gameObject) return;
-                RenderHistoryRows(root,page,isSaved,isBackend,archive,character);
-                if(page.Items.Count==0) ComposerButton(root,"Empty","Nothing saved yet",()=>{},.04f,.4f,.96f,.65f).interactable=false;
+                RenderHistoryRows(root,page,isSaved,isBackend,archive,character,query);
+                if(page.Items.Count==0) ComposerButton(root,"Empty",filtered ? YuiSimpleDialog.L("一致する項目がありません","No matches") : "Nothing saved yet",()=>{},.04f,.4f,.96f,.65f).interactable=false;
                 ComposerButton(root,"Newer","Newer",()=>{historyPage--;ShowHistory();},.03f,.12f,.27f,.20f).interactable=pageNumber>0;
                 ComposerButton(root,"Page",$"{(page.Items.Count==0?0:pageNumber*HistoryPageSize+1)}–{pageNumber*HistoryPageSize+page.Items.Count}",()=>{},.29f,.12f,.70f,.20f,false).interactable=false;
                 ComposerButton(root,"Older","Older",()=>{historyPage++;ShowHistory();},.73f,.12f,.97f,.20f).interactable=page.HasOlder;
                 if(!isSaved && RequiresBackend)
-                    ComposerButton(root,"BackendHistory",isBackend?"On-device history":"Earlier backend history",()=>{backendHistory=!backendHistory;historyPage=0;ShowHistory();},.03f,.025f,.97f,.095f);
+                    ComposerButton(root,"BackendHistory",isBackend?"On-device history":"Earlier backend history",()=>{backendHistory=!backendHistory;FilterHistory("");},.03f,.025f,.97f,.095f);
                 else ComposerButton(root,"Retention",page.DamagedLines>0?"Some records could not be read; original data is retained.":"Text history is not deleted automatically",()=>{},.03f,.025f,.97f,.095f).interactable=false;
                 FocusModal(root);
             }
@@ -97,7 +138,7 @@ namespace YuiPhysicalAI.UI
             }
         }
 
-        private void RenderHistoryRows(Transform root,YuiTextArchive.Page page,bool isSaved,bool isBackend,YuiTextArchive archive,string character)
+        private void RenderHistoryRows(Transform root,YuiTextArchive.Page page,bool isSaved,bool isBackend,YuiTextArchive archive,string character,string query)
         {
                 var list = new GameObject("HistoryList", typeof(RectTransform), typeof(Image), typeof(Mask), typeof(ScrollRect));
                 list.transform.SetParent(root, false); Place(list.GetComponent<RectTransform>(), .03f, .29f, .97f, .66f);
@@ -112,6 +153,8 @@ namespace YuiPhysicalAI.UI
                 for(var i=0;i<page.Items.Count;i++)
                 {
                     var item=page.Items[i]; var preview=(item.Text??"").Replace('\n',' ').Replace('\r',' ');
+                    int hit = query.Length == 0 ? 0 : preview.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+                    if (hit > 22) preview = "…" + preview.Substring(hit - 20);
                     if(preview.Length>100) preview=preview.Substring(0,100)+"…";
                     var entry=ComposerButton(content,"Entry"+i,"",
                         ()=>ShowHistoryEntry(item,isSaved,isBackend,archive),0,0,1,1,false);
@@ -157,7 +200,7 @@ namespace YuiPhysicalAI.UI
             var scroll=viewport.GetComponent<ScrollRect>();scroll.viewport=viewport.GetComponent<RectTransform>();scroll.content=content;scroll.horizontal=false;
                 YuiControlAffordance.Scrollbar(scroll);
             for(var i=0;i<ids.Count;i++) {
-                var id=ids[i];var button=ComposerButton(content,"Character"+i,HistoryCharacterName(id)+(id==ChatCharacterId()?" · 会話中":""),()=>{historyCharacter=id;historyPage=0;historySnapshot=-1;historySession=ChatSessionId(id);ShowHistory();},0,0,1,1,false);
+                var id=ids[i];var button=ComposerButton(content,"Character"+i,HistoryCharacterName(id)+(id==ChatCharacterId()?" · 会話中":""),()=>{historyCharacter=id;historySession=ChatSessionId(id);FilterHistory("");},0,0,1,1,false);
                 var rect=button.GetComponent<RectTransform>();rect.anchorMin=new Vector2(0,1);rect.anchorMax=Vector2.one;rect.pivot=new Vector2(.5f,1);rect.anchoredPosition=new Vector2(0,-120*i);rect.sizeDelta=new Vector2(0,108);
             }
             ComposerButton(root,"Back","戻る",ShowHistory,.03f,.04f,.97f,.14f);
@@ -182,7 +225,7 @@ namespace YuiPhysicalAI.UI
             ComposerButton(root,"UseEdited","送信",()=> {
                 if(inputField==null || string.IsNullOrWhiteSpace(field.text) || isSending || HasStoppableComposerOperation)return;
                 inputField.text=field.text;
-                pendingVisionImageAttachment.MarkConsumedAfterSuccessfulChat();latestVision=null;UpdateComposerState();
+                pendingDocument=null; pendingVisionImageAttachment.MarkConsumedAfterSuccessfulChat();latestVision=null;UpdateComposerState();
                 field.DeactivateInputField();Destroy(root.gameObject);SendCurrentInput();
             },.03f,.03f,.97f,.13f);
         }
@@ -214,6 +257,7 @@ namespace YuiPhysicalAI.UI
                         foreach(var mode in new[]{"talk","work"}) { DialogueStore.Clear(character,mode);PlayerPrefs.DeleteKey("Yui.ChatSession."+character+"."+mode+PlayerPrefs.GetString("Yui.ChatSession.Generation","")); }
                     }
                     } finally { YuiSyncFileTransaction.CompleteHistoryForget(Application.persistentDataPath); }
+                    ForgetToolSession();
                     PlayerPrefs.Save(); retryChatMessage=null; historySnapshot=-1; historyPage=0; historyGeneration++;
                     chatLogView?.Clear(); await RestoreConversationViewAsync();
                     if(root!=null && savedDataPanel==root.gameObject)ShowHistory();
@@ -261,7 +305,7 @@ namespace YuiPhysicalAI.UI
                             try { CharacterMemoryStore.ForgetHistory(character,item.Id);archive.Remove(item.Id); }
                             finally { YuiSyncFileTransaction.CompleteHistoryForget(localRoot); }
                         } });
-                        if(!saved) { DialogueStore.Clear(character,item.Mode??historyMode);historySnapshot=-1;await RestoreConversationViewAsync(); }
+                        if(!saved) { ForgetToolSession(); DialogueStore.Clear(character,item.Mode??historyMode);historySnapshot=-1;await RestoreConversationViewAsync(); }
                         if(root!=null && savedDataPanel==root.gameObject) ShowHistory();
                     }
                     catch(Exception ex) { SetStatus("削除できません: "+ex.Message);busy=false; }
@@ -284,7 +328,9 @@ namespace YuiPhysicalAI.UI
             try
             {
                 // Recreate speech only; never resubmit old text to the LLM or append it to memory/history.
-                await SpeakResponseAsync(new ChatResponse { Text=text, SpokenText=text, ShouldTts=true },
+                var speech = YuiDailySpeech.ForReplay(text);
+                if (string.IsNullOrWhiteSpace(speech)) return;
+                await SpeakResponseAsync(new ChatResponse { Text=text, SpokenText=speech, ShouldTts=true },
                     "history-"+Guid.NewGuid().ToString("N"),operation.Token);
             }
             catch(OperationCanceledException) { SetStatus("停止しました"); }

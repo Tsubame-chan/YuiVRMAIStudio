@@ -8,7 +8,7 @@ namespace YuiPhysicalAI.LocalAI
         public static ChatResponse ToChatResponse(YuiLocalAiChatResponse response, string mode = null)
         {
             var workMode = string.Equals(mode, "work", StringComparison.OrdinalIgnoreCase);
-            response = YuiLocalAiResponseNormalizer.NormalizeChat(response, workMode);
+            response = YuiLocalAiResponseNormalizer.NormalizeChat(response, workMode, Core.YuiAnimationCatalog.StagePreviewEnabled);
             if (string.IsNullOrWhiteSpace(response.Text))
                 throw new InvalidOperationException("端末内AIが回答を完成できませんでした。質問を短くするか、モデルの詳細設定を初期値に戻して再試行してください。");
             return new ChatResponse

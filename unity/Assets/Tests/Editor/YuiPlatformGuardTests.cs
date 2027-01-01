@@ -282,7 +282,12 @@ namespace YuiPhysicalAI.Tests.Editor
             StringAssert.Contains("await chatPanel.RefreshCapabilitySnapshotAsync", settings);
             StringAssert.Contains("GetProviderStatusAsync", capabilities);
             StringAssert.Contains("providerStatus != null || IsBackendRecentlyReachable()", capabilities);
-            StringAssert.Contains("YuiLocalAiRuntimeFactory.HasOnDeviceEmbeddedPack", capabilities);
+            // Runtime availability must account for the selected GGUF as well as LiteRT-LM.
+            // YuiLocalAiModelFallbackTests exercises the factory's behavior.
+            StringAssert.Contains("YuiLocalAiRuntimeFactory.HasAvailableChat(", capabilities);
+            StringAssert.Contains("YuiLocalModelSelection.SelectedId", capabilities);
+            StringAssert.Contains("YuiLlamaRuntime.PlatformSupported", capabilities);
+            StringAssert.Contains("RuntimeAssetAvailableForLocalChat", capabilities);
         }
 
         [Test]

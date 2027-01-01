@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -10,6 +11,66 @@ namespace YuiPhysicalAI.Tests.Editor
 {
     public sealed class YuiLocalAiModelFallbackTests
     {
+        [TestCase("core_text_e2b", 2588147712L)]
+        [TestCase("core_text", 3659530240L)]
+        public void RegistryAndFallbackPinTheSameArtifact(string id, long bytes)
+        {
+            var registry = YuiLocalAiModelRegistry.FromStreamingAssets();
+            var pack = registry.Packs.Single(p => p.Id == id);
+            var fallback = YuiLocalAiModelRegistry.CreateDefaultLocalAi().Packs.Single(p => p.Id == id);
+            Assert.That(pack.DownloadUrl, Does.StartWith("https://huggingface.co/" + pack.ModelId + "/resolve/"));
+            Assert.That(pack.DownloadUrl, Does.Match(@"/resolve/[0-9a-f]{40}/"));
+            Assert.That(pack.DownloadUrl, Does.EndWith("/" + pack.RuntimeModelRef));
+            Assert.AreEqual(pack.DownloadUrl, fallback.DownloadUrl);
+            Assert.AreEqual(pack.Sha256, fallback.Sha256);
+            foreach (var alias in registry.Packs.Concat(YuiLocalAiModelRegistry.CreateDefaultLocalAi().Packs)
+                         .Where(p => p.RuntimeModelRef == pack.RuntimeModelRef))
+                Assert.AreEqual(bytes, alias.FileBytes, alias.Id);
+        }
+
+        [Test]
+        public async Task TruncatedCopyDoesNotHideBundledFile()
+        {
+            var pack = new YuiLocalAiModelPack { RuntimeModelRef = Guid.NewGuid().ToString("N") + ".litertlm", FileBytes = 3 };
+            var cache = YuiLocalAiModelPathResolver.PersistentModelPath(pack);
+            var bundled = YuiLocalAiModelPathResolver.StreamingAssetsModelPath(pack);
+            Directory.CreateDirectory(Path.GetDirectoryName(cache));
+            Directory.CreateDirectory(Path.GetDirectoryName(bundled));
+            try
+            {
+                File.WriteAllText(cache, "a");
+                Assert.IsFalse(YuiLocalModelSelection.Installed(pack));
+                File.WriteAllText(bundled, "abc");
+                Assert.IsTrue(YuiLocalModelSelection.Installed(pack));
+                Assert.AreEqual(bundled, await YuiLocalAiModelPathResolver.EnsureLocalFileAsync(pack, CancellationToken.None));
+                File.WriteAllText(cache, "abc");
+                Assert.AreEqual(cache, await YuiLocalAiModelPathResolver.EnsureLocalFileAsync(pack, CancellationToken.None));
+            }
+            finally { File.Delete(cache); File.Delete(bundled); }
+        }
+
+        [TestCase("a", false)]
+        [TestCase("bad", false)]
+        [TestCase("abc", true)]
+        public async Task OnlyVerifiedDownloadReplacesDamagedCopy(string content, bool valid)
+        {
+            var pack = new YuiLocalAiModelPack { FileBytes = 3, Sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" };
+            var dest = Path.GetTempFileName();
+            var stage = dest + ".download";
+            try
+            {
+                File.WriteAllText(dest, "x");
+                File.WriteAllText(stage, content);
+                try
+                {
+                    await YuiLocalAiModelPathResolver.InstallVerifiedDownloadAsync(pack, stage, dest, CancellationToken.None);
+                    Assert.IsTrue(valid);
+                }
+                catch (InvalidDataException) { Assert.IsFalse(valid); }
+                Assert.AreEqual(valid ? "abc" : "x", File.ReadAllText(dest));
+            }
+            finally { File.Delete(stage); File.Delete(dest); }
+        }
         [TestCase(false,true,true,true)]
         [TestCase(true,false,true,false)]
         [TestCase(false,true,false,false)]

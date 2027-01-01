@@ -10,8 +10,11 @@ using YuiPhysicalAI.Platform;
 
 namespace YuiPhysicalAI.Avatar
 {
-    public sealed class YuiRuntimeVrmImporter : MonoBehaviour
+    public sealed partial class YuiRuntimeVrmImporter : MonoBehaviour
     {
+        // Personal bundle defaults are absent from the public source tree.
+        static partial void ApplyOutfitDefaults(GameObject root, string libraryFile);
+
         private const string CustomVrmPathKey = YuiPrefsKeys.CustomVrmPath;
         private const string CustomVrmTransformKeyPrefix = "Yui.Settings.CustomVrmTransform.v4.";
         private const string CustomAvatarName = "Yui Custom Avatar";
@@ -193,6 +196,7 @@ namespace YuiPhysicalAI.Avatar
 
                 libraryEntry = await YuiAvatarLibrary.RegisterAsync(path, replaceCharacterId, cancellation.Token);
                 path = YuiAvatarLibrary.Resolve(libraryEntry);
+                ApplyOutfitDefaults(root, libraryEntry.file);
                 SaveTransform(path, root.transform);
 
                 // Keep the current avatar visible during preparation. The new one

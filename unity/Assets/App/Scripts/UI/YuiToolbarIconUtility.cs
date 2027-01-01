@@ -35,15 +35,64 @@ namespace YuiPhysicalAI.UI
             if(old!=null) old.gameObject.SetActive(false);
         }
 
+        public static void PositionFloatingIcon(Button button, int index)
+        {
+            if (button == null) return;
+            var rect = (RectTransform)button.transform;
+            var parentRect = rect.parent as RectTransform;
+            var canvas = button.GetComponentInParent<Canvas>();
+            var rootRect = canvas != null ? canvas.rootCanvas.transform as RectTransform : parentRect;
+            if (rootRect == null) rootRect = parentRect;
+            if (rootRect == null) return;
+
+            var viewportSize = rootRect.rect.size;
+            if (viewportSize.x <= 1f || viewportSize.y <= 1f)
+            {
+                viewportSize = new Vector2(Mathf.Max(390f, Screen.width), Mathf.Max(600f, Screen.height));
+            }
+
+            var parentSize = parentRect != null && parentRect.rect.size.x > 1f && parentRect.rect.size.y > 1f
+                ? parentRect.rect.size
+                : viewportSize;
+
+            var safe = Screen.safeArea;
+            var scaleX = Screen.width > 0 ? viewportSize.x / Screen.width : 1f;
+            var scaleY = Screen.height > 0 ? viewportSize.y / Screen.height : 1f;
+            var rightSafe = Screen.width > 0 ? Mathf.Max(0f, (Screen.width - safe.xMax) * scaleX) : 0f;
+            var topSafe = Screen.height > 0 ? Mathf.Max(0f, (Screen.height - safe.yMax) * scaleY) : 0f;
+
+            var landscape = viewportSize.x > viewportSize.y;
+            var buttonSize = landscape ? 68f : 96f;
+            var iconSize = landscape ? 32f : 44f;
+            var gap = landscape ? 12f : 16f;
+            var rightMargin = landscape ? 24f : 28f;
+            var topMargin = landscape ? 24f : 32f;
+
+            // PortraitSafeArea is centered in rootCanvas; extend to full-screen SafeArea top-right.
+            var extraRight = parentRect != null && parentRect != rootRect
+                ? Mathf.Max(0f, (viewportSize.x - parentSize.x) * 0.5f)
+                : 0f;
+            var extraTop = parentRect != null && parentRect != rootRect
+                ? Mathf.Max(0f, (viewportSize.y - parentSize.y) * 0.5f)
+                : 0f;
+
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
+            rect.sizeDelta = new Vector2(buttonSize, buttonSize);
+            rect.anchoredPosition = new Vector2(
+                extraRight - rightMargin - rightSafe,
+                extraTop - topMargin - topSafe - index * (buttonSize + gap));
+
+            var iconTransform = rect.Find("Icon");
+            if (iconTransform is RectTransform iconRect)
+            {
+                iconRect.sizeDelta = new Vector2(iconSize, iconSize);
+            }
+        }
+
         private static void ApplyFloatingIcon(Button button, string path, int index)
         {
             ApplyIcon(button, path, 24f);
-            if (button == null) return;
-            // Larger targets than the icon itself, with a consistent gap between actions.
-            var rect = (RectTransform)button.transform;
-            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
-            rect.sizeDelta = new Vector2(112,112);
-            rect.anchoredPosition = new Vector2(-32,-40-index*128);
+            PositionFloatingIcon(button, index);
         }
 
         private static void ApplyIcon(Button button, string resourcePath, float padding)

@@ -381,6 +381,9 @@ namespace YuiPhysicalAI.UI
                 return;
             }
 
+            // Unity destroys objects after layout. Exclude the pending row now so
+            // the first visible line of a long response stays at the top.
+            entry.Root.SetActive(false);
             Destroy(entry.Root);
             entry.Root = null;
         }
@@ -449,6 +452,24 @@ namespace YuiPhysicalAI.UI
             size.y = targetHeight;
             scrollRect.content.sizeDelta = size;
             LayoutRebuilder.ForceRebuildLayoutImmediate(scrollRect.content);
+        }
+
+        // Called once, after AppendLog has laid out and bottom-aligned the response.
+        // Only move by the height clipped above the viewport, preserving manual scroll.
+        internal void RevealLatestStart()
+        {
+            if (!bubbleMode || !scrollRect || !scrollRect.viewport || !bubbleContent || messages.Count == 0) return;
+            var bubble = messages[messages.Count - 1].Bubble;
+            var body = bubble ? bubble.BodyRect : null;
+            if (!body) return;
+            var viewport = scrollRect.viewport;
+            float overflow = bubbleContent.rect.height - viewport.rect.height;
+            if (overflow <= 0) return;
+            var top = viewport.InverseTransformPoint(body.TransformPoint(body.rect.max)).y;
+            float clipped = top - viewport.rect.yMax;
+            if (clipped <= 0) return;
+            scrollRect.StopMovement();
+            scrollRect.verticalNormalizedPosition = Mathf.Clamp01((clipped + 4f) / overflow);
         }
 
         private void ScrollToBottom()

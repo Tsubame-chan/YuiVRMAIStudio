@@ -238,6 +238,21 @@ class ExternalActivityService:
                 raise HTTPException(404, {"code": "notification_unavailable"})
         return self.activities.acknowledge_outbox_for_test(connection_id, notification_id)
 
+    def read_activity(self, token: str, connection_id: str, character_id: str,
+                      activity_id: str) -> dict:
+        """Recover report revisions after reconnect, within the granted binding."""
+        principal = self.grants.authorize(token, connection_id, character_id, "read_inbox")
+        with self.activities.companion.connect() as db:
+            row = db.execute("SELECT binding_snapshot FROM companion_v2_activities "
+                             "WHERE id=? AND character_id=?", (activity_id, character_id)).fetchone()
+            if row is None or json.loads(row["binding_snapshot"]).get("connection_id") != connection_id:
+                raise HTTPException(404, {"code": "activity_unavailable"})
+            owner = db.execute("SELECT owner_principal FROM companion_v2_grants WHERE id=?",
+                               (principal.removeprefix("grant:"),)).fetchone()[0]
+        result = self.activities.get(owner, character_id, activity_id)
+        self.grants.authorize(token, connection_id, character_id, "read_inbox")
+        return result
+
     def post_update(self, token: str, connection_id: str, character_id: str,
                     activity_id: str, report: ActivityReport) -> dict:
         self.grants.authorize(token, connection_id, character_id, "post_update")

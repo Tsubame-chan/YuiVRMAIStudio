@@ -30,17 +30,33 @@ namespace YuiPhysicalAI.UI
 
         public async Task PreviewVoiceAsync(Action onFinished = null)
         {
+            if (isSending || isRecording || !responseSpeechGate.Wait(0))
+            {
+                onFinished?.Invoke();
+                return;
+            }
+            try
+            {
+                await PlayVoicePreviewAsync();
+            }
+            finally
+            {
+                responseSpeechGate.Release();
+                onFinished?.Invoke();
+            }
+        }
+
+        private async Task PlayVoicePreviewAsync()
+        {
             if (audioSource == null)
             {
                 SetStatus("Voice unavailable");
-                onFinished?.Invoke();
                 return;
             }
 
             if (IsTtsMode("silent"))
             {
                 SetStatus("TTS is silent");
-                onFinished?.Invoke();
                 return;
             }
 
@@ -75,8 +91,8 @@ namespace YuiPhysicalAI.UI
                 {
                     await Task.Delay(30, previewToken);
                 }
-                ReleaseCurrentPlaybackClip();
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 SetStatus("Preview failed");
@@ -86,17 +102,34 @@ namespace YuiPhysicalAI.UI
                 AppendLog("System", errorMessage);
                 Debug.LogError(ex);
             }
-            finally
-            {
-                onFinished?.Invoke();
-            }
+            finally { ReleaseCurrentPlaybackClip(); }
         }
 
-        private async Task SpeakResponseAsync(
-            ChatResponse chat,
-            string chatRequestId,
-            CancellationToken cancellationToken,
-            bool allowChunking = true)
+        private readonly SemaphoreSlim responseSpeechGate = new(1, 1);
+
+        private async Task SpeakResponseAsync(ChatResponse chat, string chatRequestId,
+            CancellationToken cancellationToken, bool allowChunking = true, YuiStageMotion stage = null,
+            System.Diagnostics.Stopwatch turnTimer = null)
+        {
+            // While another playback owns the speaker, reserve the reaction
+            // but advance it only from this reply's prepared clip.
+            if (stage) stage.BeginReplySpeech();
+            try
+            {
+                await responseSpeechGate.WaitAsync(cancellationToken);
+                try { await SpeakResponseCoreAsync(chat, chatRequestId, cancellationToken, allowChunking, stage, turnTimer); }
+                finally { responseSpeechGate.Release(); }
+            }
+            catch (OperationCanceledException)
+            {
+                if (stage) stage.CancelReplySpeech();
+                throw;
+            }
+            finally { if (stage) stage.EndReplySpeech(); }
+        }
+
+        private async Task SpeakResponseCoreAsync(ChatResponse chat, string chatRequestId,
+            CancellationToken cancellationToken, bool allowChunking, YuiStageMotion stage, System.Diagnostics.Stopwatch turnTimer)
         {
             using var languageOperation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, speechLanguageCancellation.Token);
             cancellationToken = languageOperation.Token;
@@ -126,7 +159,9 @@ namespace YuiPhysicalAI.UI
                 return;
             }
 
-            var speechText = YuiSpeechTextUtility.CleanSpeechText(speechSource,YuiUiLocalization.Language);
+            string ForVoice(string value) => IsTtsMode("irodori-native") && !YuiPhysicalAI.LocalAI.YuiSpeechLanguage.IsEnglish(YuiUiLocalization.Language)
+                ? YuiSpeechTextUtility.IrodoriClockReading(value) : value;
+            var speechText = ForVoice(YuiSpeechTextUtility.PrepareForSynthesis(speechSource, YuiUiLocalization.Language));
             if (string.IsNullOrWhiteSpace(speechText))
             {
                 return;
@@ -145,11 +180,12 @@ namespace YuiPhysicalAI.UI
             var chunks = allowChunking
                 ? SplitSpeechTextForCurrentTts(speechText)
                 : new[] { speechText };
+            if (stage) stage.PlanReplySpeech(speechText, ForVoice(YuiSpeechTextUtility.NormalizeForSpeech(speechSource, YuiUiLocalization.Language)));
             Debug.Log($"Yui TTS chunks: {chunks.Length}");
 
             if (IsHttpTtsMode() && chunks.Length > 1)
             {
-                await SpeakResponseWithPrefetchAsync(chunks, chat.VoiceStyle, chatRequestId, cancellationToken);
+                await SpeakResponseWithPrefetchAsync(chunks, chat.VoiceStyle, chatRequestId, cancellationToken, stage, turnTimer);
                 return;
             }
 
@@ -158,9 +194,10 @@ namespace YuiPhysicalAI.UI
                 for (var index = 0; index < chunks.Length; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var clip = await SynthesizeSpeechClipAsync(chunks[index], chat.VoiceStyle,
+                    var synthesis = SynthesizeSpeechClipAsync(chunks[index], chat.VoiceStyle,
                         $"{chatRequestId}-tts-{index}", cancellationToken);
-                    await PlayPreparedSpeechClipAsync(clip, cancellationToken);
+                    var clip = await AwaitSpeechClipAsync(synthesis, cancellationToken);
+                    await PlayPreparedSpeechClipAsync(clip, cancellationToken, stage, chunks[index], index == 0 ? turnTimer : null);
                 }
                 await WaitForCurrentPlaybackToFinishAsync(cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -169,7 +206,31 @@ namespace YuiPhysicalAI.UI
             finally { ReleaseCurrentPlaybackClip(); }
         }
 
-        private async Task PlayPreparedSpeechClipAsync(AudioClip clip, CancellationToken cancellationToken)
+        // Cancellation must not wait for a native engine or network request to
+        // drain. A late result belongs to this cancelled turn, never to the player.
+        private static async Task<AudioClip> AwaitSpeechClipAsync(Task<AudioClip> synthesis, CancellationToken token)
+        {
+            if (!synthesis.IsCompleted && token.CanBeCanceled)
+            {
+                var stop = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var registration = token.Register(() => stop.TrySetResult(true));
+                if (await Task.WhenAny(synthesis, stop.Task) != synthesis)
+                {
+                    _ = DiscardSpeechClipAsync(synthesis);
+                    throw new OperationCanceledException(token);
+                }
+            }
+            return await synthesis;
+        }
+
+        private static async Task DiscardSpeechClipAsync(Task<AudioClip> synthesis)
+        {
+            try { DestroyOwnedAudioClip(await synthesis, null); }
+            catch (Exception) { /* The cancelled turn no longer owns the status or speaker. */ }
+        }
+
+        private async Task PlayPreparedSpeechClipAsync(AudioClip clip, CancellationToken cancellationToken,
+            YuiStageMotion stage, string spoken, System.Diagnostics.Stopwatch firstClipTimer)
         {
             if (clip == null) throw new InvalidOperationException("Speech synthesis returned no audio.");
             var ownedByPlayer = false;
@@ -182,7 +243,10 @@ namespace YuiPhysicalAI.UI
                 audioSource.clip = clip;
                 ownedByPlayer = true;
                 DestroyOwnedAudioClip(previous, clip);
+                if (stage) stage.PrepareSpeechClip(spoken, clip);
                 audioSource.Play();
+                if (firstClipTimer != null)
+                    Debug.Log($"Yui first playback latency: {firstClipTimer.ElapsedMilliseconds} ms");
             }
             finally { if (!ownedByPlayer) DestroyOwnedAudioClip(clip, null); }
         }
@@ -227,7 +291,7 @@ namespace YuiPhysicalAI.UI
             string[] chunks,
             string voiceStyle,
             string chatRequestId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, YuiStageMotion stage, System.Diagnostics.Stopwatch turnTimer)
         {
             using var prefetch = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var tasks = new Task<AudioClip>[chunks.Length];
@@ -243,9 +307,10 @@ namespace YuiPhysicalAI.UI
                     if (index + 1 < chunks.Length)
                         tasks[index + 1] ??= SynthesizeSpeechClipAsync(chunks[index + 1], voiceStyle,
                             $"{chatRequestId}-tts-{index + 1}", prefetch.Token);
-                    var clip = await tasks[index];
+                    var synthesis = tasks[index];
                     tasks[index] = null;
-                    await PlayPreparedSpeechClipAsync(clip, prefetch.Token);
+                    var clip = await AwaitSpeechClipAsync(synthesis, prefetch.Token);
+                    await PlayPreparedSpeechClipAsync(clip, prefetch.Token, stage, chunks[index], index == 0 ? turnTimer : null);
                 }
                 await WaitForCurrentPlaybackToFinishAsync(prefetch.Token);
                 prefetch.Token.ThrowIfCancellationRequested();
@@ -258,8 +323,7 @@ namespace YuiPhysicalAI.UI
                 foreach (var pending in tasks)
                 {
                     if (pending == null) continue;
-                    try { DestroyOwnedAudioClip(await pending, null); }
-                    catch (Exception) { /* Observe failed/cancelled synthesis while preserving the original error. */ }
+                    _ = DiscardSpeechClipAsync(pending);
                 }
             }
         }
@@ -269,16 +333,10 @@ namespace YuiPhysicalAI.UI
             if (IsTtsMode("aivis-native") || ShouldSynthesizeWithLocalAiRuntime())
             {
                 var localMaxCharacters = Mathf.Max(speechChunkMaxCharacters, 180);
-                if (speechText.Length <= localMaxCharacters)
-                {
-                    return new[] { speechText };
-                }
-
-                return YuiSpeechTextUtility.SplitSpeechText(
-                    speechText,
-                    localMaxCharacters,
-                    localMaxCharacters,
-                    localMaxCharacters);
+                if (speechText.Length <= 90) return new[] { speechText };
+                // Start a long reply at its first natural break and synthesize
+                // the next part during playback. No extra HTTP requests.
+                return YuiSpeechTextUtility.SplitSpeechText(speechText, localMaxCharacters, 32, 100);
             }
 
             if (IsHttpTtsMode())
@@ -306,6 +364,13 @@ namespace YuiPhysicalAI.UI
                 return;
             }
 
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                DestroyImmediate(previousClip);
+                return;
+            }
+#endif
             Destroy(previousClip);
         }
 
@@ -317,7 +382,7 @@ namespace YuiPhysicalAI.UI
             }
         }
 
-        private void ReleaseCurrentPlaybackClip()
+        private void ReleaseCurrentPlaybackClip(bool collectMobileGarbage = true)
         {
             if (audioSource == null)
             {
@@ -328,7 +393,7 @@ namespace YuiPhysicalAI.UI
             audioSource.Stop();
             audioSource.clip = null;
             DestroyOwnedAudioClip(previousClip, null);
-            CollectAivisMobileGarbage();
+            if (collectMobileGarbage && previousClip != null) CollectAivisMobileGarbage();
         }
 
         private async Task<AudioClip> SynthesizeSpeechClipAsync(
@@ -404,6 +469,7 @@ namespace YuiPhysicalAI.UI
                     }
                     catch (Exception ex) when (!(ex is OperationCanceledException))
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         localVoicevoxUnavailable = true;
                         if (explicitlyNative || IsLocalAiConversationMode() || IsDirectOpenAiConversationMode() || !BackendVoicevoxAvailable())
                         {
@@ -474,11 +540,14 @@ namespace YuiPhysicalAI.UI
             }
             catch (Exception ex) when (!(ex is OperationCanceledException))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 localVoicevoxUnavailable = true;
                 Debug.LogWarning($"ChatdollKit VOICEVOX TTS failed; falling back to backend TTS: {ex.Message}");
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             await EnsureExternalDataPermissionAsync(backendUrl, false, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             Debug.Log("Yui TTS source: FastAPI backend direct audio");
             var backendTtsProvider = BackendTtsProviderForMode();
             var safeSpeed = YuiTtsTuning.SafeSpeedForMode(ttsMode, speedScale);

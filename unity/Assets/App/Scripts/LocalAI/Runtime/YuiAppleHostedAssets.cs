@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Newtonsoft.Json;
@@ -18,8 +17,7 @@ namespace YuiPhysicalAI.LocalAI
         {
             return YuiLocalAiModelRegistry.FromStreamingAssetsOrDefault()
                 .EnabledFor(YuiLocalAiCapability.Chat, "ios")
-                .Any(pack => File.Exists(YuiLocalAiModelPathResolver.PersistentModelPath(pack))
-                    || File.Exists(YuiLocalAiModelPathResolver.StreamingAssetsModelPath(pack)));
+                .Any(YuiLocalModelSelection.Installed);
         }
 #if UNITY_IOS && !UNITY_EDITOR
         [DllImport("__Internal")] private static extern int YuiAppleAssets_Enabled();

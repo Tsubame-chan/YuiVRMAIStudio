@@ -204,6 +204,27 @@ def test_work_speech_is_claimed_once_and_stale_results_never_speak(client):
         "claimed": False, "reason": "not_presentable"}
 
 
+def test_progress_can_use_existing_speech_receipt_without_duplicate_playback(client):
+    c, character, _ = client
+    connection, conversation = setup_work(c, character)
+    activity, report_id = uuid4().hex, uuid4().hex
+    path = f"/companion/v2/characters/{character}/activities"
+    c.post(path, json={"op_id": uuid4().hex, "activity_id": activity,
+                      "conversation_id": conversation, "request": "Synthetic Muse task"})
+    store = ActivityStore(CompanionStore(get_settings().database_url))
+    assert store.report_for_test(character, activity, connection, ActivityReport(
+        op_id=report_id, request_revision=1, expected_revision=1, kind="progress",
+        text="計算を始める。", spoken_text="俺が計算を始める。"))["applied"]
+    speech = path + f"/{activity}/reports/{report_id}/speech"
+    claim = c.post(speech + "/claim").json()
+    assert claim["claimed"]
+    assert not c.post(speech + "/claim").json()["claimed"]
+    for stage in ("started", "completed"):
+        assert c.post(speech + "/" + stage, json={"claim_token": claim["claim_token"]}).status_code == 200
+    assert not c.post(speech + "/claim").json()["claimed"]
+    assert c.get(path + "/" + activity).json()["state"] == "running"
+
+
 def test_activity_ids_and_operations_cannot_collide_with_ledger(client):
     c, character, _ = client
     connection, conversation = setup_work(c, character)

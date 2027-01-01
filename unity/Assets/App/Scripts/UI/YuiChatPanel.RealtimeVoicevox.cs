@@ -20,7 +20,7 @@ namespace YuiPhysicalAI.UI
     {
         private void EnqueueRealtimeVoicevoxSpeech(string text)
         {
-            var speechText = YuiSpeechTextUtility.CleanSpeechText(text);
+            var speechText = YuiSpeechTextUtility.CleanSpeechText(text, YuiUiLocalization.Language);
             if (string.IsNullOrWhiteSpace(speechText))
             {
                 return;
@@ -113,7 +113,7 @@ namespace YuiPhysicalAI.UI
             var pausedInputFrequency = 0;
             try
             {
-                var speechText = YuiSpeechTextUtility.CleanSpeechText(text);
+                var speechText = YuiSpeechTextUtility.PrepareForSynthesis(text, YuiUiLocalization.Language);
                 if (string.IsNullOrWhiteSpace(speechText))
                 {
                     return;

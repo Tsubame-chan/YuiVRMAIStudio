@@ -40,12 +40,8 @@ namespace YuiPhysicalAI.UI
         private async System.Threading.Tasks.Task SendMessageAsync(string message)
         {
             if (isSending || deviceSyncBusy) return;
+            var totalTimer = System.Diagnostics.Stopwatch.StartNew();
             if (ModelImportBlocksComposer()) return;
-            if (YuiChatRequestModes.IsWork(chatInteractionMode) && HasCompanionWorkTrialConfig())
-            {
-                await ChooseCompanionWorkDestinationAsync(message);
-                return;
-            }
             if (runtimeVrmImporter != null && runtimeVrmImporter.IsImporting)
             { SetStatus("アバターの読み込みが終わってから送信してください。"); return; }
             using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationTokenSource.Token);
@@ -60,7 +56,6 @@ namespace YuiPhysicalAI.UI
             var chatRequestId = Guid.NewGuid().ToString("N");
             // Diagnostics must not create an undeletable second copy of a conversation.
             Debug.Log($"Yui chat request: mode={conversationMode}, input_chars={message?.Length ?? 0}");
-            var totalTimer = System.Diagnostics.Stopwatch.StartNew();
             isSending = true;
             SetInteractable(false);
             var userArchiveId=AppendLog("You", message, Newtonsoft.Json.JsonConvert.SerializeObject(new { request_id=chatRequestId, session_id=sessionId, character_id=characterId, role="user" }));
@@ -70,7 +65,11 @@ namespace YuiPhysicalAI.UI
 
             try
             {
-                await SelectAiEndpointAsync(YuiPhysicalAI.LocalAI.YuiLocalAiCapability.Chat, operation.Token);
+                if (avatarController && avatarController.StageMotion) avatarController.StageMotion.Thinking = true;
+                var dedicated = PlanDedicatedLookup(message);
+                var endpoint = dedicated == null
+                    ? await SelectAiEndpointAsync(YuiPhysicalAI.LocalAI.YuiLocalAiCapability.Chat, operation.Token)
+                    : selectedChatEndpoint = ResolveAiEndpoint(YuiPhysicalAI.LocalAI.YuiLocalAiCapability.Chat);
                 SetStatus("Generating...");
                 SetPendingLine(CharacterName, "返答生成中...");
                 if (pendingVisionImageAttachment.HasImage && !ShouldAttachImageForApiChat())
@@ -84,8 +83,7 @@ namespace YuiPhysicalAI.UI
                     operation.Token.ThrowIfCancellationRequested();
                 }
                 var chatTimer = System.Diagnostics.Stopwatch.StartNew();
-                var chat = await SendChatViaRuntimeAsync(
-                    new ChatRequest
+                var request = new ChatRequest
                     {
                         RequestId = chatRequestId,
                         LanguageCode = YuiUiLocalization.Language,
@@ -94,22 +92,26 @@ namespace YuiPhysicalAI.UI
                         TaskId = taskId,
                         UserId = userId,
                         Message = message,
-                        Context = CreateChatContext(message),
+                        DedicatedLookup = dedicated,
+                        Context = dedicated == null ? CreateChatContext(message) : new RequestContext(),
                         Mode = chatInteractionMode,
                         Secret = secretMode,
                         CustomInstruction = customInstruction,
                         ResponseInstruction = PlayerPrefs.GetString(YuiPrefsKeys.ResponseInstruction,""),
                         CharacterName = characterName
-                    },
-                    operation.Token);
+                    };
+                var turn = await SendTurnAsync(request, endpoint, operation.Token);
+                var chat = turn.Answer;
                 operation.Token.ThrowIfCancellationRequested();
                 responseReceived = true;
                 if (retainDialogue)
                 {
-                    try { DialogueStore.Append(characterId, dialogueMode, message, chat.Text); if (!chat.SharedCanonical && userArchiveId!=null) CharacterMemoryStore.Remember(characterId, message, !retainDialogue, userArchiveId); }
+                    try { DialogueStore.Append(characterId, dialogueMode, message, LocalSearchDialogueText(chat.Text)); if (!chat.SharedCanonical && userArchiveId!=null) CharacterMemoryStore.Remember(characterId, message, !retainDialogue, userArchiveId); }
                     catch (Exception ex) { Debug.LogWarning("Recent character dialogue was not saved: " + ex.Message); }
                 }
                 retryChatMessage = null;
+                RememberToolTurn(turn);
+                pendingDocument = null;
                 pendingVisionImageAttachment.MarkConsumedAfterSuccessfulChat();
                 Debug.Log($"Yui chat latency: {chatTimer.ElapsedMilliseconds} ms");
                 YuiMemoryDiagnostics.LogSnapshot(
@@ -122,6 +124,9 @@ namespace YuiPhysicalAI.UI
                     task_id = taskId, request_id = chatRequestId, mode = chatInteractionMode,
                     created_at = DateTime.UtcNow.ToString("o")
                 }));
+                Debug.Log($"Yui reply visible latency: {totalTimer.ElapsedMilliseconds} ms");
+                if (chat.ShowBeginning) chatLogView?.RevealLatestStart();
+                if (turn.Png != null || turn.Files.Length > 0) ShowToolOutput(turn);
                 Debug.Log($"Yui motion: face={chat.Face}, anim={chat.Animation}");
                 if (avatarController != null)
                 {
@@ -132,7 +137,12 @@ namespace YuiPhysicalAI.UI
                     chatdollKitController.ApplyResponse(chat);
                 }
 
-                await SpeakResponseAsync(chat, chatRequestId, operation.Token);
+                // Scope motion to this answer. History replay and voice previews
+                // share the AudioSource but must not replay a previous reaction.
+                replyingWithSpeech = true;
+                UpdateComposerState();
+                await SpeakResponseAsync(chat, chatRequestId, operation.Token,
+                    stage: avatarController ? avatarController.StageMotion : null, turnTimer: totalTimer);
                 YuiMemoryDiagnostics.LogSnapshot(
                     "chat_after_tts",
                     $"user_chars={message?.Length ?? 0},reply_chars={chat?.Text?.Length ?? 0},total_ms={totalTimer.ElapsedMilliseconds}");
@@ -165,12 +175,16 @@ namespace YuiPhysicalAI.UI
             }
             finally
             {
+                if (avatarController && avatarController.StageMotion) avatarController.StageMotion.Thinking = false;
+                var next = afterReplySpeech;
+                afterReplySpeech = null;
+                replyingWithSpeech = false;
                 activeChatCancellation = null;
                 if (!responseReceived && inputField != null && string.IsNullOrEmpty(inputField.text))
                     inputField.text = message;
                 isSending = false;
                 SetInteractable(true);
-                if (inputField != null)
+                if (inputField != null && next == null && !(inputField.isFocused && HasTypedDraft))
                 {
                     inputField.DeactivateInputField();
                     if (EventSystem.current != null
@@ -180,6 +194,7 @@ namespace YuiPhysicalAI.UI
                     }
                     FocusDesktopComposer();
                 }
+                next?.Invoke();
             }
         }
 

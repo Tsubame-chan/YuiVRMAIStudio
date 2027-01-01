@@ -41,6 +41,16 @@ namespace YuiPhysicalAI.Platform
             return OpenFileAsync(YuiFilePurpose.Image);
         }
 
+        public static Task<Result> OpenDocumentFileAsync()
+        {
+#if UNITY_EDITOR || UNITY_STANDALONE_OSX || UNITY_STANDALONE_WIN
+            // Desktop document pickers return the original path. Only the image mode owns a temporary copy.
+            return OpenFileAsync(YuiFilePurpose.Document);
+#else
+            return Task.FromResult(new Result(false, null, "Document selection is available on macOS and Windows."));
+#endif
+        }
+
         public static Task<Result> OpenVrmFileAsync()
         {
             return OpenFileAsync(YuiFilePurpose.Vrm);
@@ -86,6 +96,13 @@ namespace YuiPhysicalAI.Platform
         private static Task<Result> OpenPlatformFileAsync(string mode)
         {
 #if UNITY_EDITOR
+            if (mode == "document")
+            {
+                var document = EditorUtility.OpenFilePanelWithFilters(
+                    YuiPhysicalAI.UI.YuiUiLocalization.Text("Choose document"), "",
+                    new[] { "Documents", YuiPickedFilePolicy.Extensions(YuiFilePurpose.Document) });
+                return Task.FromResult(new Result(!string.IsNullOrWhiteSpace(document), document, null));
+            }
             var path = EditorUtility.OpenFilePanelWithFilters(
                 YuiPhysicalAI.UI.YuiUiLocalization.Text(mode == "image" ? "Choose image" : "Open Custom VRM"), "",
                 new[] { mode == "model" ? "Models" : mode == "image" ? "Images" : "Avatars", mode == "model" ? "gguf,litertlm" : mode == "image" ? "png,jpg,jpeg" : mode == "avatar" ? "vrm,zip" : "vrm" });
@@ -131,7 +148,7 @@ namespace YuiPhysicalAI.Platform
             macPickerOpen = true;
             try
             {
-                var prompt = mode == "model" ? "Choose model file" : mode == "avatar" ? "Open VRM or Unity Avatar Package ZIP" : mode == "vrm" ? "Open Custom VRM" : "Choose image";
+                var prompt = mode == "document" ? "Choose document" : mode == "model" ? "Choose model file" : mode == "avatar" ? "Open VRM or Unity Avatar Package ZIP" : mode == "vrm" ? "Open Custom VRM" : "Choose image";
                 var started = YuiMacFilePicker_Open(mode, YuiPhysicalAI.UI.YuiUiLocalization.Text(prompt));
                 if (started != 1) return new Result(false, null, "Could not open the file picker.");
                 // Captures Unity's main-thread context; Cocoa must never be polled on Task.Run.

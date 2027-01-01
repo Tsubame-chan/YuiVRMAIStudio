@@ -63,6 +63,12 @@ GENERATED_PART_NAMES = {".DS_Store", "__pycache__", ".pytest_cache"}
 GENERATED_FILE_PATTERNS = [
     re.compile(r".*_mldrift_(program|weight)_cache\.bin(\.meta)?$"),
 ]
+# Also catch variants copied into a different Resources or plugin directory.
+PRIVATE_UNITY_NAME = re.compile(
+    r"(?:GestureSources|YuiStageGestureBake\.cs|YuiGestureDetail\.cs|YuiStageGestures\.json|"
+    r"YuiMotionCredits\.txt|YuiFrameProbe\.mm|YuiChatPanel\.\w*(?:Trial|Qa)\.cs|"
+    r"LatticeDefaults\.cs)(?:\.meta)?", re.IGNORECASE
+)
 DESCEND_SKIP_DIR_NAMES = {
     ".git",
     ".venv",
@@ -88,6 +94,12 @@ REQUIRED_SOURCE_PATHS = [
     ("unity/Assets/App/Editor/YuiReleaseVersionMetadata.cs", "public Unity builds need the release metadata reader"),
     ("unity/Assets/App/Editor/YuiCredentialStoreBuild.cs", "macOS key storage must be built and checked"),
     ("unity/Assets/Plugins/iOS/YuiCredentialStore.mm", "Apple API keys require Keychain integration"),
+    ("unity/Assets/Plugins/iOS/YuiDevicePlace.mm", "Apple location requests need the native implementation"),
+    ("unity/Assets/Plugins/iOS/YuiDevicePlace.mm.meta", "the location plugin needs its iOS import settings"),
+    ("unity/Assets/App/Editor/YuiIOSBuildTools.cs", "iOS needs CoreLocation linkage and purpose strings"),
+    ("unity/Assets/App/Scripts/Api/YuiDailyLookup.cs", "daily queries need the shared on-device dispatcher"),
+    ("unity/Assets/App/Scripts/Api/YuiJapanForecast.cs", "Japanese weather queries need the embedded area lookup"),
+    ("unity/Assets/App/Scripts/Api/YuiTransitClient.cs", "route searches need the direct transit client"),
     ("docs/PRIVACY.md", "users need the data handling policy"),
     (".env.example", "first-time contributors need a safe environment template"),
     ("LICENSE", "public repositories need a project license"),
@@ -365,8 +377,15 @@ def audit(root: Path, require_builds: bool, platform: str = "windows", release_v
             dir_names[:] = []
             continue
 
+        if relative_current.parts[:2] == ("unity", "Assets"):
+            for name in dir_names + file_names:
+                if PRIVATE_UNITY_NAME.fullmatch(name):
+                    report_blocker(display(current / name, root), "private motion data or test code must not ship")
+
         for file_name in file_names:
             relative_file = display(current / file_name, root)
+            if file_name == ".env":
+                report_blocker(relative_file, "local environment settings must not ship")
             if file_name in GENERATED_PART_NAMES:
                 report_blocker(relative_file, "generated cache/metadata must not ship")
             if any(pattern.match(file_name) for pattern in GENERATED_FILE_PATTERNS):

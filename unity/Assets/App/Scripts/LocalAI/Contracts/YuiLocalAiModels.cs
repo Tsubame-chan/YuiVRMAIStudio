@@ -160,6 +160,8 @@ namespace YuiPhysicalAI.LocalAI
 
     public sealed class YuiLocalAiChatRequest
     {
+        // Only real dialogue requests opt in. Do not change model probes or STT.
+        [JsonIgnore] public bool RequestAvatarCues { get; set; }
         public string LanguageCode { get; set; } = "ja";
         public string Mode { get; set; } = "talk";
         public string RequestId { get; set; }

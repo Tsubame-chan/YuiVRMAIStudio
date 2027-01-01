@@ -103,6 +103,7 @@ namespace YuiPhysicalAI.UI
                     frame,
                     visionImageMaxLongSide,
                     visionJpegQuality);
+                pendingDocument=null;
                 pendingVisionImageAttachment.SetImageDataUrl(YuiVisionImageUtility.ToImageDataUrl(
                     imageBytes,
                     "image/jpeg"));
@@ -379,6 +380,7 @@ namespace YuiPhysicalAI.UI
                     return;
                 }
                 mimeType = "image/jpeg";
+                pendingDocument=null;
                 pendingVisionImageAttachment.SetImageDataUrl(YuiVisionImageUtility.ToImageDataUrl(imageBytes, mimeType));
                 latestVision = null;
                 SetStatus("画像を確認して送信してください");

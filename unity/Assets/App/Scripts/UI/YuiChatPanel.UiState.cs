@@ -40,34 +40,29 @@ namespace YuiPhysicalAI.UI
 
         private void SetInteractable(bool interactable)
         {
+            RefreshSendAndMic(interactable);
+
+            if (lookButton != null) lookButton.interactable = interactable;
+            if (importImageButton != null) importImageButton.interactable = interactable;
+            if (inputField != null) inputField.interactable = true;
+        }
+
+        private void RefreshSendAndMic(bool interactable)
+        {
             if (sendButton != null)
             {
-                sendButton.interactable = interactable || HasStoppableComposerOperation;
+                sendButton.interactable = afterReplySpeech == null && (interactable || HasStoppableComposerOperation);
             }
 
             if (sendButtonText != null)
             {
-                YuiUiLocalization.Set(sendButtonText,isRecording ? (IsRealtimeConversationMode() ? "Finish" : "Send") : HasStoppableComposerOperation ? "Stop" : interactable ? "Send" : "...");
+                YuiUiLocalization.Set(sendButtonText,isRecording ? (IsRealtimeConversationMode() ? "Finish" : "Send") : CanSendNextDraft ? "Send" : HasStoppableComposerOperation ? "Stop" : interactable ? "Send" : "...");
             }
 
             if (recordButton != null)
             {
-                recordButton.interactable = (interactable || isRecording) && !(isRecording && IsRealtimeConversationMode());
-            }
-
-            if (lookButton != null)
-            {
-                lookButton.interactable = interactable;
-            }
-
-            if (importImageButton != null)
-            {
-                importImageButton.interactable = interactable;
-            }
-
-            if (inputField != null)
-            {
-                inputField.interactable = true;
+                recordButton.interactable = (interactable || isRecording || (CanInterruptReply && !HasTypedDraft))
+                    && !(isRecording && IsRealtimeConversationMode());
             }
         }
 

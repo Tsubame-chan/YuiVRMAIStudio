@@ -119,3 +119,169 @@ def test_all_chat_providers_receive_existing_character_memory_in_secret_mode(pro
         provider = (LMStudioChatProvider if provider_name == 'lmstudio' else XAIChatProvider)(settings)
         payload = provider._current_user_message(request)
     assert 'chicken curry' in str(payload)
+
+
+def test_legacy_translation_does_not_read_avatar_or_session_history(tmp_path):
+    from app.db.repositories import ChatRepository
+    from app.models.chat import ChatResponse
+    url = 'sqlite:///' + str(tmp_path / 'translations.db')
+    initialize_database(url)
+    chat = ChatRepository(url)
+    for i, (character, session) in enumerate([(None, None), ("avatar-a", None), (None, "s")]):
+        chat.save_chat_turn(request_id=str(i), user_id="u", character_id=character, session_id=session,
+                            user_message=f"text-{i}", response=ChatResponse(text=f"reply-{i}"),
+                            provider="fake", model="fake", usage_metadata={"mode": "translate"})
+    texts = chat.list_recent_messages_by_mode("u", "translate")
+    assert [x["content"] for x in texts] == ["text-0", "reply-0"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("character,secret", [(None, False), ("avatar-a", False), (None, True)])
+async def test_stream_translation_only_sends_eligible_translation_history(tmp_path, monkeypatch, character, secret):
+    import asyncio
+    import json
+    from unittest.mock import AsyncMock
+    from app.core.config import Settings
+    from app.db.repositories import ChatRepository
+    from app.providers.openai_realtime import RealtimeProvider
+
+    url = 'sqlite:///' + str(tmp_path / 'stream.db')
+    initialize_database(url)
+    memory = MemoryRepository(url)
+    memory.save(MemorySaveRequest(user_id="u", character_id=character, content="personal memo"))
+    chat = ChatRepository(url)
+    provider = RealtimeProvider(Settings(_env_file=None, database_url=url, openai_api_key="fake"), chat, memory)
+    provider._save_realtime_turn("u", "ordinary dialogue", "ok", "voice", character)
+    provider._save_realtime_turn("u", "remember a word", "単語を覚えて", "translate")
+    provider._save_realtime_turn("u", "覚えて", "remember", "translate", "avatar-a")
+
+    unity, upstream = AsyncMock(), AsyncMock()
+    unity.receive_json.side_effect = [{"type": "start", "mode": "translate", "user_id": "u",
+                                       "character_id": character, "secret": secret}, {"type": "close"}]
+    upstream.recv.side_effect = asyncio.Event().wait
+    monkeypatch.setattr(provider, "_connect", AsyncMock(return_value=upstream))
+    await provider.relay_unity_stream(unity)
+    instructions = json.loads(upstream.send.call_args.args[0])["session"]["instructions"]
+    assert "personal memo" not in instructions and "ordinary dialogue" not in instructions
+    assert ("remember a word" in instructions) == (character is None and not secret)
+    assert "Source: 覚えて" not in instructions
+    for scope in (None, "avatar-a"):
+        notes = memory.list_recent("u", character_id=scope)
+        assert [note.content for note in notes] == (["personal memo"] if scope == character else [])
+
+
+def test_memory_search_matches_percent_underscore_and_long_text_literally(tmp_path):
+    url = 'sqlite:///' + str(tmp_path / 'symbols.db')
+    initialize_database(url)
+    repo = MemoryRepository(url)
+    for text in ["50%_off", "50th offer", "unrelated"]:
+        repo.save(MemorySaveRequest(content=text))
+    assert repo.search(MemorySearchRequest(query="あ" * 20000)) == []
+    for query in ["%", "_", "50%_OFF"]:
+        assert [it.content for it in repo.search(MemorySearchRequest(query=query))] == ["50%_off"]
+
+
+@pytest.fixture
+def synthetic_chat(tmp_path, monkeypatch):
+    import asyncio
+    from app.api import routes
+    from app.core.config import Settings
+    from app.db.repositories import ChatRepository
+    from app.models.chat import ChatRequest, ChatResponse
+    url = 'sqlite:///' + str(tmp_path / 'regular.db')
+    initialize_database(url)
+    calls = []
+
+    class Provider:
+        name = "fake"
+        async def generate(self, request, history):
+            calls.append(request.request_id)
+            await asyncio.sleep(0)
+            return ChatResponse(text="ok", memory_action="save")
+
+    monkeypatch.setattr(routes.ProviderRouter, "chat", lambda self: Provider())
+    memories = MemoryRepository(url)
+
+    async def send(message, **kwargs):
+        return await routes.chat(ChatRequest(request_id="repeat", message=message, **kwargs),
+                                 Settings(_env_file=None, database_url=url), ChatRepository(url), memories)
+    return send, memories, calls
+
+
+@pytest.mark.anyio
+async def test_oversize_memory_does_not_break_a_completed_chat(synthetic_chat):
+    send, memories, _ = synthetic_chat
+    assert (await send("a" * 20000)).text == "ok"
+    assert not memories.list_recent("local_user")
+
+
+@pytest.mark.anyio
+async def test_duplicate_chat_saves_one_note_and_rejects_reused_ids(synthetic_chat):
+    import asyncio
+    send, memories, calls = synthetic_chat
+    await asyncio.gather(send("tea"), send("tea"))
+    assert len(memories.list_recent("local_user")) == 1
+    count = len(calls)
+    assert count == 1
+    for message, kwargs in [("coffee", {}), ("tea", {"user_id": "other"}), ("tea", {"session_id": "other"})]:
+        with pytest.raises(HTTPException) as error:
+            await send(message, **kwargs)
+        assert error.value.status_code == 409
+    assert len(calls) == count
+
+
+def test_isolated_translation_never_queries_a_placeholder_user_or_stores_response(monkeypatch):
+    from types import SimpleNamespace
+    from app.core.config import Settings
+    from app.providers import openai_realtime
+
+    sent = []
+    def capture(**kwargs):
+        sent.append(kwargs)
+        return SimpleNamespace(output_text="translated")
+
+    monkeypatch.setattr(openai_realtime, "OpenAI", lambda **kwargs:
+                        SimpleNamespace(responses=SimpleNamespace(create=capture)))
+    provider = openai_realtime.RealtimeProvider(Settings(_env_file=None))
+    monkeypatch.setattr(provider, "_translation_context_text", lambda user_id: "unexpected history")
+    assert provider._translate_text_for_realtime("input", None) == "translated"
+    assert sent[0]["input"] == "input"
+    assert sent[0]["store"] is False
+
+
+@pytest.mark.anyio
+async def test_matching_retry_reuses_reply_but_secret_bypasses_cache(synthetic_chat):
+    send, memories, calls = synthetic_chat
+    await send("tea")
+    await send("tea")
+    assert len(calls) == 1
+    await send("private", secret=True)
+    assert len(calls) == 2
+    assert [item.content for item in memories.list_recent("local_user")] == ["User said: tea"]
+
+
+@pytest.mark.anyio
+async def test_parallel_ordinary_chat_does_not_reuse_another_users_reply(synthetic_chat):
+    import asyncio
+    send, memories, calls = synthetic_chat
+    first, conflict = await asyncio.gather(
+        send("tea"), send("tea", user_id="another"), return_exceptions=True)
+    assert first.text == "ok"
+    assert isinstance(conflict, HTTPException) and conflict.status_code == 409
+    assert not memories.list_recent("another")
+    assert calls == ["repeat"]
+
+
+@pytest.mark.anyio
+async def test_cancelled_chat_allows_pending_retry(synthetic_chat):
+    import asyncio
+    send, memories, calls = synthetic_chat
+    first = asyncio.create_task(send("tea"))
+    await asyncio.sleep(0)
+    retry = asyncio.create_task(send("tea"))
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert (await asyncio.wait_for(retry, 2)).text == "ok"
+    assert calls == ["repeat", "repeat"]
+    assert len(memories.list_recent("local_user")) == 1

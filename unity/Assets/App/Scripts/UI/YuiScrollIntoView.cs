@@ -6,12 +6,14 @@ namespace YuiPhysicalAI.UI
 {
     public sealed class YuiScrollIntoView : MonoBehaviour, ISelectHandler
     {
-        public void OnSelect(BaseEventData eventData)
+        public void OnSelect(BaseEventData eventData) => Reveal((RectTransform)transform);
+
+        internal static void Reveal(RectTransform target)
         {
-            var scroll=GetComponentInParent<ScrollRect>();
+            var scroll=target.GetComponentInParent<ScrollRect>();
             if(scroll==null || scroll.viewport==null || scroll.content==null) return;
             Canvas.ForceUpdateCanvases();
-            var bounds=RectTransformUtility.CalculateRelativeRectTransformBounds(scroll.viewport,(RectTransform)transform);
+            var bounds=RectTransformUtility.CalculateRelativeRectTransformBounds(scroll.viewport,target);
             var view=scroll.viewport.rect;
             float offset=bounds.max.y>view.yMax ? bounds.max.y-view.yMax : bounds.min.y<view.yMin ? bounds.min.y-view.yMin : 0;
             var position=scroll.content.anchoredPosition;

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using UnityEngine;
 
@@ -10,8 +9,7 @@ namespace YuiPhysicalAI.LocalAI
         public const string StandardId = "core_text_e2b", QualityId = "core_text";
         public const string PreferenceKey = "yui.local-model.selected";
         public static string SelectedId => PlayerPrefs.GetString(PreferenceKey, StandardId);
-        public static bool Installed(YuiLocalAiModelPack pack) => pack != null &&
-            (File.Exists(YuiLocalAiModelPathResolver.PersistentModelPath(pack)) || File.Exists(YuiLocalAiModelPathResolver.StreamingAssetsModelPath(pack)));
+        public static bool Installed(YuiLocalAiModelPack pack) => YuiLocalAiModelPathResolver.InstalledPath(pack) != null;
         public static YuiLocalAiModelPack Find(string id) => YuiLocalAiModelRegistry.FromStreamingAssetsOrDefault().Packs.FirstOrDefault(p => p.Id == id);
         public static IEnumerable<YuiLocalAiModelPack> Available =>
             YuiLocalAiModelRegistry.FromStreamingAssetsOrDefault().EnabledFor(YuiLocalAiCapability.Chat)

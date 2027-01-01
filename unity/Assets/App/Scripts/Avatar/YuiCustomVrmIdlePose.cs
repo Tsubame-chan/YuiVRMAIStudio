@@ -23,6 +23,8 @@ namespace YuiPhysicalAI.Avatar
         private readonly List<BoneRotation> rotations = new List<BoneRotation>();
         private bool attempted;
         private bool externalAnimationActive;
+        private int appliedFrame = -1;
+        internal bool AppliedThisFrame => appliedFrame == Time.frameCount && !externalAnimationActive;
 
         public void SetExternalAnimationActive(bool active) => externalAnimationActive = active;
 
@@ -47,6 +49,7 @@ namespace YuiPhysicalAI.Avatar
                 attempted = true;
                 BuildPose();
             }
+            if (rotations.Count > 0) appliedFrame = Time.frameCount;
             foreach (var bone in rotations)
                 if (bone.transform != null) bone.transform.localRotation = bone.rotation;
         }

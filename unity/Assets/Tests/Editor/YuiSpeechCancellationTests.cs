@@ -1,17 +1,47 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using NUnit.Framework;
 using UnityEngine.TestTools;
 using YuiPhysicalAI.LocalAI;
+using YuiPhysicalAI.UI;
 
 namespace YuiPhysicalAI.Tests
 {
     public sealed class YuiSpeechCancellationTests
     {
+        [Test]
+        public void StopReleasesGeneratedClipBeforeTheSpeechContinuationRuns()
+        {
+            var owner = new UnityEngine.GameObject("InactiveChat");
+            owner.SetActive(false);
+            var player = new UnityEngine.GameObject("Speech");
+            var clip = UnityEngine.AudioClip.Create("generated", 800, 1, 8000, false);
+            try
+            {
+                var source = player.AddComponent<UnityEngine.AudioSource>();
+                source.clip = clip;
+                var panel = owner.AddComponent<YuiChatPanel>();
+                const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+                typeof(YuiChatPanel).GetField("audioSource", fields).SetValue(panel, source);
+                var stop = typeof(YuiChatPanel).GetMethod("StopRealtimeAudioPlayback", fields);
+                stop.Invoke(panel, null);
+                Assert.IsTrue(source.clip == null);
+                Assert.IsTrue(clip == null, "Detaching a generated clip alone leaks its native audio data.");
+                stop.Invoke(panel, null);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(owner);
+                UnityEngine.Object.DestroyImmediate(player);
+                if (clip != null) UnityEngine.Object.DestroyImmediate(clip);
+            }
+        }
+
         // EditMode test frames can run without pumping Unity's Player context.
         // Exercise the actual marshalled continuations with a controlled caller queue.
         private sealed class CallerContext : SynchronizationContext
@@ -38,6 +68,35 @@ namespace YuiPhysicalAI.Tests
         }
         private static void Result(string id, string text) => YuiAndroidSpeechRecognizer.CompleteNativeResult(
             JsonConvert.SerializeObject(new { request_id = id, message = text }));
+
+        [UnityTest]
+        public IEnumerator StopReturnsBeforeSynthesisFinishesAndDisposesLateClip()
+        {
+            using var stop = new CancellationTokenSource();
+            var caller = new CallerContext();
+            var pending = new TaskCompletionSource<UnityEngine.AudioClip>();
+            var previous = SynchronizationContext.Current;
+            var method = typeof(YuiChatPanel).GetMethod("AwaitSpeechClipAsync", BindingFlags.Static | BindingFlags.NonPublic);
+            Task task;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(caller);
+                task = (Task)method.Invoke(null, new object[] { pending.Task, stop.Token });
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(previous); }
+            stop.Cancel();
+            var deadline = DateTime.UtcNow.AddSeconds(3);
+            while (!task.IsCompleted && DateTime.UtcNow < deadline) { caller.Pump(); yield return null; }
+            Assert.IsTrue(task.IsCanceled, "An uncooperative speech engine must not hold the composer.");
+            var clip = UnityEngine.AudioClip.Create("late", 800, 1, 8000, false);
+            try
+            {
+                pending.SetResult(clip);
+                while (clip != null && DateTime.UtcNow < deadline) { caller.Pump(); yield return null; }
+                Assert.IsTrue(clip == null, "Discard the stale clip without attaching it to the speaker.");
+            }
+            finally { if (clip != null) UnityEngine.Object.DestroyImmediate(clip); }
+        }
 
         [UnityTest]
         public IEnumerator AndroidStopWithoutNativeCallbackAllowsNextRequestAndRejectsLateResult()

@@ -36,6 +36,23 @@ namespace YuiPhysicalAI.Core
             "talk_gesture_small",
         };
 
+#if YUI_STAGE_PREVIEW
+        internal static readonly bool StagePreviewEnabled = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "--yui-classic") < 0;
+#else
+        internal static readonly bool StagePreviewEnabled = false;
+#endif
+
+        // Data-only access for prompts and worker-thread normalization. The shipped
+        // catalog and its C# fallback are checked together in EditMode.
+        public static readonly IReadOnlyList<string> FaceNames = Array.AsReadOnly(DefaultFaces);
+        public static readonly IReadOnlyList<string> AnimationNames = Array.AsReadOnly(DefaultAnimations);
+        public const string Direction = "Choose face and gesture for this turn. Joy for good news, Fun for laughter and play, Angry for annoyance, Sorrow for sadness. Keep introductions calm. Wave only for greetings or by request. Reserve proud_pose for an explicit victory pose. ";
+        public static readonly string TextDirection = Direction +
+            "Start with two tags, then a newline and the answer without tags. " +
+            "Examples: [face:Joy][anim:happy_body] for delight, [face:Fun][anim:happy_body] for amusement, [face:Joy][anim:idle_normal] for introductions, " +
+            "[face:Joy][anim:wave_small] for a requested wave, [face:Neutral][anim:nod_small] for agreement. Face: " + string.Join(", ", DefaultFaces) +
+            ". Gesture: " + string.Join(", ", DefaultAnimations) + ".";
+
         private static HashSet<string> faceSet;
         private static HashSet<string> animationSet;
 
