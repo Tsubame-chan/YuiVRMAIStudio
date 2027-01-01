@@ -42,6 +42,13 @@ namespace YuiPhysicalAI.Core
         internal static readonly bool StagePreviewEnabled = false;
 #endif
 
+        // Public players use procedural gestures without loading preview motion assets.
+#if YUI_PROFILE_PUBLIC
+        internal static bool ConversationMotionEnabled => true;
+#else
+        internal static bool ConversationMotionEnabled => StagePreviewEnabled;
+#endif
+
         // Data-only access for prompts and worker-thread normalization. The shipped
         // catalog and its C# fallback are checked together in EditMode.
         public static readonly IReadOnlyList<string> FaceNames = Array.AsReadOnly(DefaultFaces);
