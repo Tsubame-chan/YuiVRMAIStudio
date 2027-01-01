@@ -12,6 +12,7 @@ namespace YuiPhysicalAI.UI {
   private Button composerRemoveAttachment;
   private Button composerAttachButton;
   private Button historyButton;
+  private Button workActionButton;
   private RawImage composerImagePreview;
   private string previewDataUrl;
   private int composerUiState = -1;
@@ -72,11 +73,11 @@ namespace YuiPhysicalAI.UI {
    if(recordButton!=null)Place(recordButton.GetComponent<RectTransform>(),.745f,.035f,.845f,.21f);
    if(sendButton!=null)Place(sendButton.GetComponent<RectTransform>(),.86f,.035f,.97f,.21f);
    if(scrollRect!=null){Place(scrollRect.GetComponent<RectTransform>(),.03f,.36f,.97f,.84f);scrollRect.horizontal=false;if(scrollRect.horizontalScrollbar!=null)scrollRect.horizontalScrollbar.gameObject.SetActive(false);}
-   composerAttachButton=ComposerButton(transform,"ComposerAttach","",()=>{ if(Application.isMobilePlatform) ImportImageAndAnalyze(); else SetAttachmentMenuVisible(!composerMenu.gameObject.activeSelf); },.03f,.035f,.14f,.21f);
+   composerAttachButton=ComposerButton(transform,"ComposerAttach","",()=>{ if(IsDirectOpenAiConversationMode() || SupportsSharedSearch) OpenChatTools(); else if(Application.isMobilePlatform) ImportImageAndAnalyze(); else SetAttachmentMenuVisible(!composerMenu.gameObject.activeSelf); },.03f,.035f,.14f,.21f);
    var icon=new GameObject("Paperclip",typeof(RectTransform),typeof(YuiAttachmentIcon));
    icon.transform.SetParent(composerAttachButton.transform,false);
    Place(icon.GetComponent<RectTransform>(),.14f,.14f,.86f,.86f);icon.GetComponent<YuiAttachmentIcon>().raycastTarget=false;
-   composerRemoveAttachment=ComposerButton(transform,"ComposerAttachment","",()=>{pendingVisionImageAttachment.MarkConsumedAfterSuccessfulChat();latestVision=null;UpdateComposerState();},.03f,.245f,.71f,.335f);
+   composerRemoveAttachment=ComposerButton(transform,"ComposerAttachment","",()=>{pendingDocument=null;pendingVisionImageAttachment.MarkConsumedAfterSuccessfulChat();latestVision=null;UpdateComposerState();},.03f,.245f,.71f,.335f);
    composerAttachmentLabel=composerRemoveAttachment.GetComponentInChildren<Text>();
    var preview=new GameObject("AttachmentPreview",typeof(RectTransform),typeof(RawImage),typeof(YuiOwnedPreviewTexture));
    preview.transform.SetParent(transform,false);composerImagePreview=preview.GetComponent<RawImage>();composerImagePreview.raycastTarget=false;
@@ -94,6 +95,7 @@ namespace YuiPhysicalAI.UI {
    ComposerButton(surface.transform,"AttachImage","Choose image",()=>{menu.SetActive(false);ImportImageAndAnalyze();},.045f,.40f,.955f,.70f);
    ComposerButton(surface.transform,"AttachCamera","Use camera",()=>{menu.SetActive(false);CaptureScreenAndAnalyze();},.045f,.065f,.955f,.365f);
    historyButton=ComposerButton(transform,"HistoryButton","Log",OpenHistory,.7f,.875f,.84f,.975f);
+   workActionButton=ComposerButton(transform,"WorkActions","▾",OpenWorkActions,0,0,0,0,false);
    menu.SetActive(false);UpdateComposerState();
   }
   private void SetAttachmentMenuVisible(bool visible) {
@@ -113,25 +115,28 @@ namespace YuiPhysicalAI.UI {
   }
   private void UpdateComposerState() {
    if(composerAttachButton==null)return;
-   var hasImage=pendingVisionImageAttachment.HasImage;
+   var hasImage=pendingVisionImageAttachment.HasImage || pendingDocument!=null;
    var importing=runtimeVrmImporter != null && runtimeVrmImporter.IsImporting;
    var stoppable=HasStoppableComposerOperation;
-   var state=(isSending?1:0)|(hasImage?2:0)|(importing?4:0)|(stoppable?8:0)|(isRecording?16:0);
+   var state=(isSending?1:0)|(hasImage?2:0)|(importing?4:0)|(stoppable?8:0)|(isRecording?16:0)
+     |(CanInterruptReply?32:0)|(CanSendNextDraft?64:0)|(afterReplySpeech!=null?128:0);
    if(state==composerUiState && previewDataUrl==pendingVisionImageAttachment.ImageDataUrl)return;
    composerUiState=state;
    composerAttachButton.interactable=!isSending && (runtimeVrmImporter == null || !runtimeVrmImporter.IsImporting);
-   if(sendButton!=null)sendButton.interactable=HasStoppableComposerOperation || !isSending;
-   if(sendButtonText!=null)YuiUiLocalization.Set(sendButtonText,isRecording ? (IsRealtimeConversationMode() ? "Finish" : "Send") : HasStoppableComposerOperation ? "Stop" : isSending ? "..." : "Send");
+   RefreshSendAndMic(!isSending && !isRecording);
    UpdateAttachmentPreview();
    composerRemoveAttachment.interactable=hasImage && !isSending;
    composerRemoveAttachment.gameObject.SetActive(hasImage);
-   YuiUiLocalization.Set(composerAttachmentLabel,"Remove image");
+   composerAttachmentLabel.supportRichText=false;
+   if(pendingDocument!=null) composerAttachmentLabel.text="×  "+BriefFileName(pendingDocument.FileName);
+   else YuiUiLocalization.Set(composerAttachmentLabel,"Remove image");
    conversationLayoutState=-1;
   }
   private bool HasStoppableComposerOperation => (runtimeVrmImporter != null && runtimeVrmImporter.IsImporting) || activeChatCancellation != null || activeVoiceCancellation != null || isRecording
    || realtimeSocket != null || realtimeStreamActive || realtimeWaitingForResponse
-   || realtimeVoicevoxSpeechActive || (audioSource != null && audioSource.isPlaying);
+   || realtimeVoicevoxSpeechActive || (museSpeechCancellation == null && audioSource != null && audioSource.isPlaying);
   private void StopComposerOperation() {
+   afterReplySpeech=null;
    if (!HasStoppableComposerOperation) return;
    runtimeVrmImporter?.CancelImport();
    activeChatCancellation?.Cancel();

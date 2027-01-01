@@ -270,6 +270,11 @@ namespace YuiPhysicalAI.Api
     [Serializable]
     public sealed class ChatRequest
     {
+        // Per-turn only. Never serialize a forecast area or a route to a chat provider.
+        [JsonIgnore] internal YuiDailyQuery DedicatedLookup { get; set; }
+        [JsonIgnore] internal YuiResearchThread ResearchSource { get; set; }
+        [JsonIgnore] internal string ResearchCriteria => ResearchSource?.Criteria;
+        [JsonIgnore] internal DateTimeOffset? VerifiedLocalTime { get; set; }
         [JsonProperty("language_code")] public string LanguageCode { get; set; } = "ja";
         [JsonProperty("character_id")] public string CharacterId;
         [JsonProperty("shared_character_id")] public string SharedCharacterId;
@@ -306,6 +311,9 @@ namespace YuiPhysicalAI.Api
     [Serializable]
     public sealed class ChatResponse
     {
+        // Presentation only. Do not allow a server to change the scroll position.
+        [JsonIgnore] internal bool ShowBeginning { get; set; }
+
         [JsonProperty("text")]
         public string Text { get; set; }
 

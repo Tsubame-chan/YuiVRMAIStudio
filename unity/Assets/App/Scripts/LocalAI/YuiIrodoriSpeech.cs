@@ -64,41 +64,57 @@ namespace YuiPhysicalAI.LocalAI
             try { if (loaded) { await Task.Run(YuiIrodori_Release); loaded = false; } }
             finally { Gate.Release(); }
         }
-        public static async Task PrepareAsync(string voice, string persistent, CancellationToken token)
+        private static string Manifest()
         {
-            if (!IsInstalled(persistent)) return;
-            var reference = EnsureReference(voice, persistent);
+            var asset = UnityEngine.Resources.Load<UnityEngine.TextAsset>("YuiVoicePacks/irodori_files");
+            if (asset == null) throw new FileNotFoundException("Irodori model catalog is missing.");
+            return asset.text;
+        }
+        private static async Task<T> WithModelAsync<T>(string voice, string persistent, CancellationToken token, Func<string,T> run)
+        {
             await Gate.WaitAsync(token);
             try {
-                await Task.Run(() => {
+                if (!IsInstalled(persistent)) throw new InvalidOperationException("Download the Irodori voice pack first.");
+                var reference = EnsureReference(voice, persistent);
+                // Read Unity resources on the main thread. File checks run on the worker.
+                var catalog = loaded ? null : Manifest();
+                try {
+                    return await Task.Run(() => {
+                        token.ThrowIfCancellationRequested();
+                        if (catalog != null && !YuiVoicePackInstaller.VerifyInstalledIrodori(catalog,persistent,false,token))
+                            throw new InvalidDataException("Irodori model verification failed.");
+                        YuiIrodori_Reset();
+                        using var registration = token.Register(YuiIrodori_Cancel);
+                        loaded = true;
+                        return run(reference);
+                    }, token);
+                } catch (InvalidOperationException) {
+                    await Task.Run(YuiIrodori_Release);
+                    loaded = false;
                     token.ThrowIfCancellationRequested();
-                    YuiIrodori_Reset();
-                    using var registration = token.Register(YuiIrodori_Cancel);
-                    loaded = true;
-                    var error = YuiIrodori_Prepare(Root(persistent), reference);
-                    try { token.ThrowIfCancellationRequested(); if (error != IntPtr.Zero) throw new InvalidOperationException(Marshal.PtrToStringAnsi(error)); }
-                    finally { if (error != IntPtr.Zero) YuiIrodori_Free(error); }
-                }, token);
+                    catalog ??= Manifest();
+                    await Task.Run(() => YuiVoicePackInstaller.VerifyInstalledIrodori(catalog,persistent,true,token),token);
+                    throw;
+                }
             } finally { Gate.Release(); }
         }
-        public static async Task<byte[]> SynthesizeAsync(string text,string voice,string persistent,CancellationToken token)
+        private static void CheckNativeError(IntPtr error,CancellationToken token)
         {
-            if(!IsInstalled(persistent)) throw new InvalidOperationException("Download the Irodori voice pack first.");
-            var reference = EnsureReference(voice, persistent);
-            await Gate.WaitAsync(token);
-            var output=Path.Combine(Path.GetTempPath(),"yui-irodori-"+Guid.NewGuid().ToString("N")+".wav");
-            try {
-                return await Task.Run(()=> {
-                    token.ThrowIfCancellationRequested();
-                    YuiIrodori_Reset();
-                    using var registration=token.Register(YuiIrodori_Cancel);
-                    loaded = true;
-                    var error=YuiIrodori_Synthesize(Root(persistent),text,Caption(voice),reference,output);
-                    try {token.ThrowIfCancellationRequested();if(error!=IntPtr.Zero)throw new InvalidOperationException(Marshal.PtrToStringAnsi(error));}
-                    finally {if(error!=IntPtr.Zero)YuiIrodori_Free(error);}
-                    return File.ReadAllBytes(output);
-                },token);
-            } finally {if(File.Exists(output))File.Delete(output);Gate.Release();}
+            try { token.ThrowIfCancellationRequested(); if (error != IntPtr.Zero) throw new InvalidOperationException(Marshal.PtrToStringAnsi(error)); }
+            finally { if (error != IntPtr.Zero) YuiIrodori_Free(error); }
         }
+        public static Task PrepareAsync(string voice, string persistent, CancellationToken token)
+            => WithModelAsync(voice,persistent,token,reference => {
+                CheckNativeError(YuiIrodori_Prepare(Root(persistent),reference),token);
+                return true;
+            });
+        public static Task<byte[]> SynthesizeAsync(string text,string voice,string persistent,CancellationToken token)
+            => WithModelAsync(voice,persistent,token,reference => {
+                var output=Path.Combine(Path.GetTempPath(),"yui-irodori-"+Guid.NewGuid().ToString("N")+".wav");
+                try {
+                    CheckNativeError(YuiIrodori_Synthesize(Root(persistent),text,Caption(voice),reference,output),token);
+                    return File.ReadAllBytes(output);
+                } finally { if(File.Exists(output))File.Delete(output); }
+            });
     }
 }

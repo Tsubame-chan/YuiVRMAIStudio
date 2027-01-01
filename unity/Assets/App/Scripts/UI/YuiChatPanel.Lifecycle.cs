@@ -20,16 +20,19 @@ namespace YuiPhysicalAI.UI
     {
         private void Update()
         {
+            if (avatarController && avatarController.StageMotion)
+                avatarController.StageMotion.Listening = isRecording && !isSending;
+            PollMuse();
             ApplyPendingLocalAiAssetRefresh();
 #if UNITY_STANDALONE || UNITY_EDITOR
-            if (Input.GetKeyDown(KeyCode.Escape))
+            if (!WorkActionDialogOpen && Input.GetKeyDown(KeyCode.Escape))
             {
                 if (savedDataPanel != null) { Destroy(savedDataPanel); RefreshCharacterSettings(); }
                 else if (avatarLibraryPanel != null) { Destroy(avatarLibraryPanel); RefreshCharacterSettings(); }
                 else if (composerMenu != null && composerMenu.gameObject.activeSelf) { composerMenu.gameObject.SetActive(false); FocusDesktopComposer(); }
             }
-            if(Input.GetKeyDown(KeyCode.Tab)) MoveComposerFocus(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift));
-            if (!isSending && inputField != null && inputField.isFocused
+            if(!WorkActionDialogOpen && Input.GetKeyDown(KeyCode.Tab)) MoveComposerFocus(Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift));
+            if ((!isSending || CanSendNextDraft) && inputField != null && inputField.isFocused
                 && (Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)
                     || Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
                 && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)))
@@ -180,6 +183,19 @@ namespace YuiPhysicalAI.UI
             else if (IsDirectOpenAiConversationMode())
             {
                 SetStatus("API ready");
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+                // An updated Mac build may need renewed Keychain consent. Only prompt
+                // for an unread saved Direct key, once per build. Settings can retry.
+                const string recoveryVersion = "Yui.Keychain.LastUnlockPrompt";
+                if (string.IsNullOrEmpty(openAiApiKey) && !string.IsNullOrEmpty(YuiApiKeyStore.LastError)
+                    && !YuiApiKeyStore.IsRecovering && !installingAvatar
+                    && PlayerPrefs.GetString(recoveryVersion, "") != Application.version)
+                {
+                    PlayerPrefs.SetString(recoveryVersion, Application.version);
+                    PlayerPrefs.Save();
+                    await RecoverSavedApiKeyAsync();
+                }
+#endif
             }
             else
             {

@@ -6,6 +6,23 @@ from app.core.config import Settings
 from app.providers.openai_realtime import RealtimeProvider
 
 
+@pytest.fixture(autouse=True)
+def _isolated_model(monkeypatch):
+    monkeypatch.delenv("OPENAI_REALTIME_MODEL", raising=False)
+
+
+def _settings() -> Settings:
+    return Settings(_env_file=None, openai_api_key="sk-test", openai_transcribe_model="gpt-transcribe")
+
+
+def test_realtime_explicit_model_is_preserved(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2")
+    provider = RealtimeProvider(_settings())
+    for mode in ("voice", "voice_text", "translate"):
+        assert provider._model_for(mode) == "gpt-realtime-2"
+        assert provider._stream_model_for(mode) == "gpt-realtime-2"
+
+
 class _FakeRealtimeSocket:
     def __init__(self, received: list[dict] | None = None) -> None:
         self.sent: list[dict] = []
@@ -43,7 +60,7 @@ class _FakeChatRepository:
 
 
 def test_realtime_ga_session_shape_uses_nested_audio_config() -> None:
-    provider = RealtimeProvider(Settings(openai_api_key="sk-test", openai_transcribe_model="gpt-transcribe"))
+    provider = RealtimeProvider(_settings())
 
     session = provider._realtime_session_config(
         mode="voice",
@@ -53,7 +70,7 @@ def test_realtime_ga_session_shape_uses_nested_audio_config() -> None:
     )
 
     assert session["type"] == "realtime"
-    assert session["model"] == "gpt-realtime-2"
+    assert session["model"] == "gpt-realtime-2.1"
     assert session["output_modalities"] == ["audio"]
     assert session["audio"]["input"]["format"] == {"type": "audio/pcm", "rate": 24000}
     assert session["audio"]["input"]["transcription"]["model"] == "gpt-transcribe"
@@ -68,16 +85,16 @@ def test_realtime_ga_session_shape_uses_nested_audio_config() -> None:
 
 
 def test_realtime_translation_uses_interpreter_session_shape() -> None:
-    provider = RealtimeProvider(Settings(openai_api_key="sk-test", openai_transcribe_model="gpt-transcribe"))
+    provider = RealtimeProvider(_settings())
 
-    assert provider._model_for("translate") == "gpt-realtime-2"
-    assert provider._endpoint_for("translate", "gpt-realtime-2") == (
-        "wss://api.openai.com/v1/realtime?model=gpt-realtime-2"
+    assert provider._model_for("translate") == "gpt-realtime-2.1"
+    assert provider._endpoint_for("translate", "gpt-realtime-2.1") == (
+        "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1"
     )
     assert provider._append_audio_event_for("translate") == "input_audio_buffer.append"
-    assert provider._stream_model_for("translate") == "gpt-realtime-2"
-    assert provider._stream_endpoint_for("translate", "gpt-realtime-2") == (
-        "wss://api.openai.com/v1/realtime?model=gpt-realtime-2"
+    assert provider._stream_model_for("translate") == "gpt-realtime-2.1"
+    assert provider._stream_endpoint_for("translate", "gpt-realtime-2.1") == (
+        "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1"
     )
     assert provider._stream_append_audio_event_for("translate") == "input_audio_buffer.append"
 
@@ -97,14 +114,14 @@ def test_realtime_translation_uses_interpreter_session_shape() -> None:
 @pytest.mark.anyio
 async def test_realtime_translation_audio_request_uses_contextual_interpreter_session() -> None:
     repository = _FakeChatRepository()
-    provider = RealtimeProvider(Settings(openai_api_key="sk-test", openai_transcribe_model="gpt-transcribe"), repository)
+    provider = RealtimeProvider(_settings(), repository)
     socket = _FakeRealtimeSocket([
         {"type": "response.audio.delta", "delta": "UklGRg=="},
         {"type": "response.done"},
     ])
 
     async def connect(endpoint: str) -> _FakeRealtimeSocket:
-        assert endpoint == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2"
+        assert endpoint == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1"
         return socket
 
     provider._connect = connect  # type: ignore[method-assign]
@@ -133,7 +150,7 @@ async def test_realtime_translation_audio_request_uses_contextual_interpreter_se
 
 
 def test_realtime_beta_shape_error_is_user_facing() -> None:
-    provider = RealtimeProvider(Settings(openai_api_key="sk-test", openai_transcribe_model="gpt-transcribe"))
+    provider = RealtimeProvider(_settings())
     error = {
         "type": "invalid_request_error",
         "code": "beta_api_shape_disabled",
@@ -149,7 +166,7 @@ def test_realtime_beta_shape_error_is_user_facing() -> None:
 
 
 def test_realtime_voice_text_response_uses_web_search_tools_for_current_questions() -> None:
-    provider = RealtimeProvider(Settings(openai_api_key="sk-test", openai_transcribe_model="gpt-transcribe"))
+    provider = RealtimeProvider(_settings())
     captured: dict[str, object] = {}
 
     class FakeResponses:
@@ -159,6 +176,7 @@ def test_realtime_voice_text_response_uses_web_search_tools_for_current_question
 
             class Response:
                 output_text = "今日は雨の可能性があります。"
+                output = [{"type": "web_search_call", "status": "completed", "action": {"sources": ["oai-weather"]}}]
 
             return Response()
 
@@ -172,6 +190,8 @@ def test_realtime_voice_text_response_uses_web_search_tools_for_current_question
     )
 
     assert response == "今日は雨の可能性があります。"
+    assert captured["store"] is False and captured["tool_choice"] == "required"
+    assert captured["include"] == ["web_search_call.action.sources"]
     assert captured["max_output_tokens"] == provider.settings.openai_max_output_tokens
     assert captured["tools"] == [
         {
@@ -188,7 +208,7 @@ def test_realtime_voice_text_response_uses_web_search_tools_for_current_question
 
 @pytest.mark.anyio
 async def test_realtime_voice_text_audio_request_uses_web_search_tools(monkeypatch) -> None:
-    provider = RealtimeProvider(Settings(openai_api_key="sk-test", openai_transcribe_model="gpt-transcribe"))
+    provider = RealtimeProvider(_settings())
     socket = _FakeRealtimeSocket([
         {
             "type": "conversation.item.input_audio_transcription.completed",
@@ -198,7 +218,7 @@ async def test_realtime_voice_text_audio_request_uses_web_search_tools(monkeypat
     captured: dict[str, object] = {}
 
     async def connect(endpoint: str) -> _FakeRealtimeSocket:
-        assert endpoint == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2"
+        assert endpoint == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1"
         return socket
 
     class FakeResponses:
@@ -208,6 +228,7 @@ async def test_realtime_voice_text_audio_request_uses_web_search_tools(monkeypat
 
             class Response:
                 output_text = "今日は雨の可能性があります。"
+                output = [{"type": "web_search_call", "status": "completed", "action": {"sources": ["oai-weather"]}}]
 
             return Response()
 
@@ -255,7 +276,7 @@ def test_realtime_rejects_leaked_transcription_prompt_as_noise() -> None:
 
 
 def test_realtime_voice_text_uses_normal_chat_token_budget() -> None:
-    provider = RealtimeProvider(Settings(openai_api_key="sk-test", openai_max_output_tokens=600))
+    provider = RealtimeProvider(Settings(_env_file=None, openai_api_key="sk-test", openai_max_output_tokens=600))
     captured: dict[str, object] = {}
 
     class FakeResponses:

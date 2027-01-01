@@ -2,6 +2,7 @@ import asyncio
 from pathlib import Path
 from datetime import date
 import logging
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import FileResponse
@@ -14,13 +15,14 @@ from app.core.capabilities import provider_options
 from app.core.runtime_events import record, diagnose, classify_error
 from app.core.provider_status import build_provider_status, probe_http_tts, probe_voicevox
 from app.core.tts_voices import default_voices_for_config, voice_options_for_config
-from app.db.repositories import ChatRepository, MemoryRepository, UsageRepository
+from app.db.repositories import ChatRepository, ChatTurnConflict, MemoryRepository, UsageRepository
 from app.db.sqlite import check_database
 from app.models.chat import ChatRequest, ChatResponse, RecentConversationsResponse
 from app.models.config import ConfigResponse
 from app.models.external_info import WeatherCurrentResponse
 from app.models.health import HealthResponse
 from app.models.memory import (
+    MAX_MEMORY_CHARS,
     MemoryItem,
     MemorySaveRequest,
     MemoryScope,
@@ -38,7 +40,7 @@ from app.models.stt import STTResponse
 from app.models.tts import TTSRequest, TTSResponse
 from app.models.usage import UsageLimits, UsageResponse
 from app.models.vision import VisionResponse
-from app.providers.openai_chat import ChatProviderError, ProviderConfigurationError
+from app.providers.openai_chat import ChatProviderError, OpenAIResponseError, ProviderConfigurationError
 from app.providers.openai_realtime import RealtimeProvider, RealtimeProviderError
 from app.providers.openai_stt import STTProviderError
 from app.providers.openai_vision import VisionProviderError as OpenAIVisionProviderError
@@ -237,6 +239,11 @@ async def realtime_stream(
             return
 
 
+# Serialize retries in this worker. Never share response objects across callers:
+# each waiter must pass the repository's user, session and message checks.
+_chat_locks: WeakValueDictionary = WeakValueDictionary()
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest,
@@ -269,7 +276,25 @@ async def chat(
         with sync.connect() as db:
             if sync.character_mode(db, request.character_id) == "active_v2":
                 raise HTTPException(409, {"code": "shared_character_binding_required"})
-    cached = None if request.secret else repository.get_cached_response(request.request_id, request.user_id, request.character_id, request.session_id, request.task_id)
+
+    if request.secret:
+        return await _ordinary_chat(request, settings, repository, memory_repository)
+    key = (asyncio.get_running_loop(), settings.database_url, request.request_id)
+    lock = _chat_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        return await _ordinary_chat(request, settings, repository, memory_repository)
+
+
+async def _ordinary_chat(
+    request: ChatRequest, settings: Settings, repository: ChatRepository, memory_repository: MemoryRepository,
+) -> ChatResponse:
+    try:
+        cached = None if request.secret else repository.get_cached_response(
+            request.request_id, request.user_id, request.character_id, request.session_id, request.task_id,
+            request.message,
+        )
+    except ChatTurnConflict as exc:
+        raise HTTPException(409, {"code": "chat_request_id_conflict"}) from exc
     if cached is not None:
         record("cached", operation="chat")
         return cached
@@ -311,11 +336,14 @@ async def chat(
         diagnose(exc, operation="chat", provider=settings.chat_provider)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Chat provider request failed.",
+            detail=exc.detail(request.language_code) if isinstance(exc, OpenAIResponseError)
+            else "Chat provider request failed.",
         ) from exc
 
-    if not request.secret:
-        repository.save_chat_turn(
+    if request.secret:
+        return response
+    try:
+        saved = repository.save_chat_turn(
             request_id=request.request_id,
             user_id=request.user_id,
             user_message=request.message,
@@ -327,12 +355,19 @@ async def chat(
             task_id=request.task_id,
             usage_metadata={"mode": request.mode},
         )
-    if not request.secret and response.memory_action == "save":
+    except ChatTurnConflict as exc:
+        raise HTTPException(409, {"code": "chat_request_id_conflict"}) from exc
+    if saved is not None:
+        return saved
+    # A large message is valid chat input. Do not fail a completed turn or
+    # silently truncate a personal fact when it exceeds the memory limit.
+    note = f"User said: {request.message}"
+    if response.memory_action == "save" and len(note) <= MAX_MEMORY_CHARS:
         memory_repository.save(
             MemorySaveRequest(
                 user_id=request.user_id,
                 character_id=request.character_id,
-                content=f"User said: {request.message}",
+                content=note,
                 importance=3,
                 tags=["auto", "chat"],
             )

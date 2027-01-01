@@ -29,6 +29,17 @@ namespace YuiPhysicalAI.Tests.Editor
             Assert.That(parsed.Links[0].CompactLabel, Is.EqualTo("Official guide"));
         }
         [Test]
+        public void Parse_MatchesTrackingVariantsWhilePreservingOtherParametersAndFragments()
+        {
+            var parsed = YuiChatLinkUtility.Parse(
+                "[example.org](https://example.org/guide?id=3&utm_source=openai#map)\n" +
+                "[Official guide](https://example.org/guide?id=3#map)\n" +
+                "https://example.org/guide?id=3#food\nhttps://example.org/guide?id=4#map");
+            Assert.That(parsed.Links, Has.Count.EqualTo(3));
+            Assert.AreEqual("Official guide", parsed.Links[0].Label);
+            Assert.AreEqual("https://example.org/guide?id=3#map", parsed.Links[0].Url);
+        }
+        [Test]
         public void Parse_DoesNotRewriteExternal404OrCaseSensitivePaths()
         {
             const string url = "https://developers.openai.com/ja-JP/api/docs/guides/tools-web-search?utm_source=openai";

@@ -86,6 +86,25 @@ namespace YuiPhysicalAI.Tests.Editor
                 Assert.Greater(((RectTransform)field.transform).rect.width,200);
                 Assert.LessOrEqual(((RectTransform)go.transform).rect.width,1080);
                 Assert.Less(((RectTransform)go.transform).rect.height,height);
+
+                // Work controls may be created after the first layout, or be unavailable.
+                var input = (RectTransform)field.transform;
+                var fullWidth = input.rect.width;
+                var action = new GameObject("WorkActions",typeof(RectTransform),typeof(Button));
+                action.transform.SetParent(go.transform,false);
+                typeof(YuiChatPanel).GetField("workActionButton",flags).SetValue(panel,action.GetComponent<Button>());
+                refresh.Invoke(panel,null);
+                Assert.IsFalse(action.activeSelf, "Unconfigured external work must not reserve composer space.");
+                Assert.AreEqual(fullWidth,input.rect.width);
+                mode.SetValue(panel,YuiChatRequestModes.Talk);
+                refresh.Invoke(panel,null);
+                Assert.IsFalse(action.activeSelf);
+                Assert.AreEqual(fullWidth,input.rect.width);
+                mode.SetValue(panel,YuiChatRequestModes.Work);
+                typeof(YuiChatPanel).GetField("secretMode",flags).SetValue(panel,true);
+                refresh.Invoke(panel,null);
+                Assert.IsFalse(action.activeSelf);
+                Assert.AreEqual(fullWidth,input.rect.width);
             }
             finally {Object.DestroyImmediate(parent);}
         }
@@ -130,13 +149,18 @@ namespace YuiPhysicalAI.Tests.Editor
             try
             {
                 Assert.AreEqual(0,(int)YuiBackgroundPreset.Studio);Assert.AreEqual(4,(int)YuiBackgroundPreset.UnityDefault);Assert.AreEqual(5,(int)YuiBackgroundPreset.SoftGradient);
-                Assert.AreEqual(6,YuiBackgroundManager.OptionLabels.Length);
+                Assert.AreEqual(6,(int)YuiBackgroundPreset.CyberSpace);
+                Assert.AreEqual(7,YuiBackgroundManager.OptionLabels.Length);
+                Assert.AreEqual("Digital Space · Default",YuiBackgroundManager.OptionLabels[6]);
                 var sky=go.AddComponent<Skybox>();sky.material=original;sky.enabled=true;
+                PlayerPrefs.DeleteKey(YuiPrefsKeys.BackgroundPreset);
                 var manager=go.AddComponent<YuiBackgroundManager>();
+                typeof(YuiBackgroundManager).GetField("targetCamera",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(manager,go.GetComponent<Camera>());
+                typeof(YuiBackgroundManager).GetMethod("Awake", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(manager, null);
+                Assert.AreEqual(YuiBackgroundPreset.CyberSpace, manager.Preset);
                 RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Flat;
                 RenderSettings.ambientLight=new Color(.3f,.4f,.5f);
                 var sceneAmbient=RenderSettings.ambientLight;
-                typeof(YuiBackgroundManager).GetField("targetCamera",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(manager,go.GetComponent<Camera>());
                 manager.SetPreset(YuiBackgroundPreset.SoftGradient);
                 Assert.AreEqual("Yui/Background/SoftGradient",sky.material.shader.name);
                 Assert.AreEqual(CameraClearFlags.Skybox,go.GetComponent<Camera>().clearFlags);
@@ -145,6 +169,12 @@ namespace YuiPhysicalAI.Tests.Editor
                 manager.SetPreset(YuiBackgroundPreset.Studio);Assert.AreSame(sample,sky.material);
                 Assert.AreNotEqual(originalBottom,sample.GetVector("_BottomColor"));
                 Assert.AreEqual(CameraClearFlags.Skybox,go.GetComponent<Camera>().clearFlags);
+                manager.SetPreset(YuiBackgroundPreset.SoftGradient);Assert.AreSame(sample,sky.material);
+                manager.SetPreset(6);
+                Assert.AreEqual(6,PlayerPrefs.GetInt(YuiPrefsKeys.BackgroundPreset));
+                var lattice = Resources.Load<Shader>("YuiBackgrounds/Lattice");
+                Assert.NotNull(lattice);
+                Assert.AreSame(lattice.isSupported ? lattice : sample.shader,sky.material.shader);
                 manager.SetPreset(YuiBackgroundPreset.SoftGradient);Assert.AreSame(sample,sky.material);
                 manager.SetPreset(YuiBackgroundPreset.UnityDefault);Assert.AreSame(original,sky.material);
                 foreach(YuiBackgroundPreset background in System.Enum.GetValues(typeof(YuiBackgroundPreset)))

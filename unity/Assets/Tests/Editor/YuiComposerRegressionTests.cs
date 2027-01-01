@@ -48,6 +48,64 @@ namespace YuiPhysicalAI.Tests.Editor {
     Assert.AreEqual(YuiUiLocalization.Text("Stop"),labelOwner.GetComponent<Text>().text);
    }finally{typeof(YuiChatPanel).GetField("activeChatCancellation",flags).SetValue(panel,null);Object.DestroyImmediate(owner);Object.DestroyImmediate(buttonOwner);Object.DestroyImmediate(labelOwner);}
   }
+  [TestCase(false, "明日は？", "Stop", false)]
+  [TestCase(true, " ", "Stop", true)]
+  [TestCase(true, "明日は？", "Send", false)]
+  public void OnlyCommittedChatSpeechAllowsInterruption(bool committed, string draft, string expected, bool allowMic)
+  {
+   var owner=new GameObject("InactiveChat");owner.SetActive(false);
+   var panel=owner.AddComponent<YuiChatPanel>();
+   var draftObject=new GameObject("Draft",typeof(RectTransform),typeof(InputField));
+   var micObject=new GameObject("Mic",typeof(RectTransform),typeof(Button));
+   var labelObject=new GameObject("Label",typeof(RectTransform),typeof(Text));
+   var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+   using var stop=new CancellationTokenSource();
+   void Set(string name, object value)=>typeof(YuiChatPanel).GetField(name,flags).SetValue(panel,value);
+   try
+   {
+    var input=draftObject.GetComponent<InputField>();input.text=draft;
+    Set("inputField",input);Set("sendButtonText",labelObject.GetComponent<Text>());
+    Set("recordButton",micObject.GetComponent<Button>()); Set("isSending",true);
+    Set("activeChatCancellation",stop);Set("replyingWithSpeech",committed);
+    typeof(YuiChatPanel).GetMethod("SetInteractable",flags).Invoke(panel,new object[]{false});
+    Assert.AreEqual(YuiUiLocalization.Text(expected),labelObject.GetComponent<Text>().text);
+    Assert.AreEqual(allowMic,micObject.GetComponent<Button>().interactable);
+    if (committed)
+    {
+     var action=typeof(YuiChatPanel).GetMethod(allowMic?"ToggleRecording":"SendCurrentInput",flags);
+     action.Invoke(panel,null);
+     var queued=typeof(YuiChatPanel).GetField("afterReplySpeech",flags);
+     var first=queued.GetValue(panel);
+     Assert.NotNull(first);
+     Assert.True(stop.IsCancellationRequested);
+     action.Invoke(panel,null);
+     Assert.AreSame(first,queued.GetValue(panel),"A second tap must not schedule another turn.");
+     Assert.AreEqual(draft,input.text,"Do not discard an unsent draft while cancelling.");
+    }
+    else Assert.IsNull(typeof(YuiChatPanel).GetField("afterReplySpeech",flags).GetValue(panel));
+   }
+   finally
+   {
+    Set("activeChatCancellation",null);Object.DestroyImmediate(owner);Object.DestroyImmediate(draftObject);
+    Object.DestroyImmediate(micObject);Object.DestroyImmediate(labelObject);
+   }
+  }
+
+  [Test] public void ALongOnDeviceAnswerStartsAtANaturalBoundaryWithoutLosingText()
+  {
+   var owner=new GameObject("InactiveChat");owner.SetActive(false);
+   var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+   try
+   {
+    var panel=owner.AddComponent<YuiChatPanel>();
+    typeof(YuiChatPanel).GetField("ttsMode",flags).SetValue(panel,"aivis-native");
+    var first=new string('あ',37)+"。";
+    var source=first+new string('い',80)+"。";
+    var chunks=(string[])typeof(YuiChatPanel).GetMethod("SplitSpeechTextForCurrentTts",flags).Invoke(panel,new object[]{source});
+    Assert.AreEqual(first,chunks.First());Assert.AreEqual(source,string.Concat(chunks));
+   } finally {Object.DestroyImmediate(owner);}
+  }
+
   [Test] public void RebindingClonedBubbleDoesNotDuplicateSaveAction(){
    var font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");var template=YuiChatMessageBubble.CreateTemplate(font,null);var clone=Object.Instantiate(template);
    try{for(var i=0;i<3;i++)clone.Bind("Yui","result",360,false,Color.black,Color.white,Color.white,font,null);

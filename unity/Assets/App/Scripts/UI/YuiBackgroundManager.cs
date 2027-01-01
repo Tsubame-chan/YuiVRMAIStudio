@@ -18,11 +18,16 @@ namespace YuiPhysicalAI.UI
         private GameObject backdrop;
         private Material backdropMaterial;
         private Material gradientMaterial;
+        private Material latticeMaterial;
+        private Avatar.YuiAvatarSwitcher switcher;
+        private GameObject boundAvatar;
+        private Transform footL, footR, head;
+        private Avatar.YuiStageMotion performance;
         private Skybox cameraSkybox;
         private Material originalSkyboxMaterial;
         private bool originalSkyboxEnabled;
         private bool ownsSkybox;
-        public static readonly string[] OptionLabels = { "Soft Charcoal", "Soft Sand", "Soft Midnight", "Soft Mist", "Skybox", "Soft Gradient · Default" };
+        public static readonly string[] OptionLabels = { "Soft Charcoal", "Soft Sand", "Soft Midnight", "Soft Mist", "Skybox", "Soft Gradient", "Digital Space · Default" };
 
         public YuiBackgroundPreset Preset => preset;
 
@@ -35,7 +40,22 @@ namespace YuiPhysicalAI.UI
 
             if (loadSavedPreset)
             {
-                preset = (YuiBackgroundPreset)PlayerPrefs.GetInt(PresetKey, (int)YuiBackgroundPreset.SoftGradient);
+                preset = (YuiBackgroundPreset)PlayerPrefs.GetInt(PresetKey, (int)YuiBackgroundPreset.CyberSpace);
+#if YUI_STAGE_PREVIEW && UNITY_STANDALONE_OSX
+                // Only the old Mac preview used index 5 for the animated background.
+                const string migrated = PresetKey + ".LatticeMigrated";
+                if (Avatar.YuiStageMotion.PreviewEnabled && Application.identifier == "jp.tsubamechan.yuivrm.lattice"
+                    && !PlayerPrefs.HasKey(migrated))
+                {
+                    if (preset == YuiBackgroundPreset.SoftGradient)
+                    {
+                        preset = YuiBackgroundPreset.CyberSpace;
+                        PlayerPrefs.SetInt(PresetKey, (int)preset);
+                    }
+                    PlayerPrefs.SetInt(migrated, 1);
+                    PlayerPrefs.Save();
+                }
+#endif
             }
 
             ApplyPreset(preset, false);
@@ -45,6 +65,7 @@ namespace YuiPhysicalAI.UI
         {
             RestoreCameraSkybox();
             if (gradientMaterial != null) Destroy(gradientMaterial);
+            if (latticeMaterial != null) Destroy(latticeMaterial);
             if (ownsSkybox && cameraSkybox != null) Destroy(cameraSkybox);
             if (backdropMaterial != null)
             {
@@ -143,9 +164,55 @@ namespace YuiPhysicalAI.UI
             gradientMaterial.SetVector("_BottomColor",bottom);
             gradientMaterial.SetVector("_TopColor",top);
             gradientMaterial.SetVector("_GlowColor",glow);
-            cameraSkybox.material = gradientMaterial;
+            var active = gradientMaterial;
+            if (preset == YuiBackgroundPreset.CyberSpace)
+            {
+                if (!latticeMaterial)
+                {
+                    var scene = Resources.Load<Shader>("YuiBackgrounds/Lattice");
+                    if (scene && scene.isSupported)
+                        latticeMaterial = new Material(scene) { hideFlags = HideFlags.HideAndDontSave };
+                }
+                if (latticeMaterial) active = latticeMaterial;
+            }
+            cameraSkybox.material = active;
             cameraSkybox.enabled = true;
             targetCamera.clearFlags = CameraClearFlags.Skybox;
+        }
+
+        // Ray/plane contact follows the actual camera, avatar scale and orbit. No
+        // colliders or extra renderers in the avatar's framing/thumbnail bounds.
+        private void LateUpdate()
+        {
+            if (!latticeMaterial || !targetCamera || !cameraSkybox ||
+                cameraSkybox.material != latticeMaterial) return;
+            if (!switcher) switcher = YuiSceneObjectFinder.FindFirst<Avatar.YuiAvatarSwitcher>();
+            var active = switcher ? switcher.ActiveAvatar : null;
+            if (boundAvatar != active)
+            {
+                boundAvatar = active;
+                var rig = active ? active.GetComponentInChildren<Animator>() : null;
+                bool humanoid = rig && rig.isHuman;
+                footL = humanoid ? rig.GetBoneTransform(HumanBodyBones.LeftFoot) : null;
+                footR = humanoid ? rig.GetBoneTransform(HumanBodyBones.RightFoot) : null;
+                head = humanoid ? rig.GetBoneTransform(HumanBodyBones.Head) : null;
+                performance = active ? active.GetComponent<Avatar.YuiStageMotion>() : null;
+            }
+            if (!active || !footL || !footR || !head)
+            {
+                latticeMaterial.SetVector("_Eye",Vector4.zero);
+                return;
+            }
+            var center = (footL.position + footR.position) * .5f;
+            var unit = Mathf.Max(.05f, head.position.y - center.y);
+            center.y -= unit*.084f;
+            var cam = targetCamera.transform;
+            var eye = (cam.position - center) / unit;
+            float f = Mathf.Tan(targetCamera.fieldOfView * .5f * Mathf.Deg2Rad);
+            latticeMaterial.SetVector("_Eye", new Vector4(eye.x,eye.y,eye.z,performance ? performance.StageLight : 0));
+            latticeMaterial.SetVector("_RayX", cam.right*f*targetCamera.aspect);
+            latticeMaterial.SetVector("_RayY", cam.up*f);
+            latticeMaterial.SetVector("_RayZ", cam.forward);
         }
 
         private void ApplyUnityDefault()
@@ -238,5 +305,6 @@ namespace YuiPhysicalAI.UI
         SoftStage,
         UnityDefault,
         SoftGradient,
+        CyberSpace,
     }
 }

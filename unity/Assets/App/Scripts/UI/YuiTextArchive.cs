@@ -75,11 +75,12 @@ namespace YuiPhysicalAI.UI
             }
         }
 
-        public Page ReadPage(int offset, int limit, string mode = null, long snapshotLength = -1)
+        public Page ReadPage(int offset, int limit, string mode = null, long snapshotLength = -1, string query = null)
         {
             var page = new Page();
             if (!File.Exists(path)) return page;
             offset = Math.Max(0, offset); limit = Math.Max(1, limit);
+            query = query?.Trim();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in ReverseLines(path, snapshotLength))
             {
@@ -89,6 +90,7 @@ namespace YuiPhysicalAI.UI
                 catch (JsonException) { page.DamagedLines++; continue; }
                 if (item == null || string.IsNullOrEmpty(item.Id)) { page.DamagedLines++; continue; }
                 if (!seen.Add(item.Id) || item.Deleted || (mode != null && item.Mode != mode)) continue;
+                if (!string.IsNullOrEmpty(query) && (item.Text == null || item.Text.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)) continue;
                 if (offset > 0) { offset--; continue; }
                 if (page.Items.Count == limit) { page.HasOlder = true; break; }
                 page.Items.Add(item);

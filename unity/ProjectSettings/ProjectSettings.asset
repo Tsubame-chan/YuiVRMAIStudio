@@ -147,7 +147,7 @@ PlayerSettings:
   loadStoreDebugModeEnabled: 0
   visionOSBundleVersion: 1.0
   tvOSBundleVersion: 1.0
-  bundleVersion: 0.2.7
+  bundleVersion: 0.1.0-alpha.1
   preloadedAssets: []
   metroInputSource: 0
   wsaTransparentSwapchain: 0
@@ -171,7 +171,7 @@ PlayerSettings:
   androidMinAspectRatio: 1
   applicationIdentifier:
     Android: jp.tsubamechan.yuivrm.public
-    Standalone: jp.tsubamechan.yuivrm.voicepack-validation
+    Standalone: jp.tsubamechan.yuivrm.public
     iPhone: jp.tsubamechan.yuivrm.public
   buildNumber:
     Standalone: 0

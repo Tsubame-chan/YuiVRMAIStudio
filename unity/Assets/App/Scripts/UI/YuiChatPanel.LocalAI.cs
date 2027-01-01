@@ -183,10 +183,22 @@ namespace YuiPhysicalAI.UI
             };
         }
 
+        // A standalone phone has no health endpoint. Use the same policy for
+        // the draft and the actual turn, but only the latter may refresh it.
+        private bool NeedsRoutingHealthCheck() =>
+            YuiConversationModes.Normalize(conversationMode) == YuiConversationModes.Stable &&
+            !string.IsNullOrWhiteSpace(backendUrl) &&
+            (routingBackendUrl != backendUrl || Time.realtimeSinceStartup - routingBackendCheckedAt > 10f);
+
+        private YuiAiEndpoint ResolveAiEndpoint(YuiLocalAiCapability capability) =>
+            YuiAiEndpointPolicy.Resolve(conversationMode,
+                !string.IsNullOrWhiteSpace(backendUrl) && routingBackendUrl == backendUrl ? routingBackendHealth : null,
+                !string.IsNullOrWhiteSpace(openAiApiKey), capability);
+
         private async Task<YuiAiEndpoint> SelectAiEndpointAsync(YuiLocalAiCapability capability, CancellationToken token)
         {
-            if (YuiConversationModes.Normalize(conversationMode) == YuiConversationModes.Stable
-                && (routingBackendUrl != backendUrl || Time.realtimeSinceStartup - routingBackendCheckedAt > 10f))
+            token.ThrowIfCancellationRequested();
+            if (NeedsRoutingHealthCheck())
             {
                 routingBackendUrl = backendUrl;
                 routingBackendHealth = null;
@@ -198,8 +210,7 @@ namespace YuiPhysicalAI.UI
                 token.ThrowIfCancellationRequested();
                 routingBackendCheckedAt = Time.realtimeSinceStartup;
             }
-            var endpoint = YuiAiEndpointPolicy.Resolve(conversationMode, routingBackendHealth,
-                !string.IsNullOrWhiteSpace(openAiApiKey), capability);
+            var endpoint = ResolveAiEndpoint(capability);
             if (capability == YuiLocalAiCapability.Chat) {
                 selectedChatEndpoint = endpoint;
                 // Avoid keeping the additional 2 GB speech engine beside an on-device LLM.
@@ -267,7 +278,7 @@ namespace YuiPhysicalAI.UI
 #endif
         }
 
-        private Task<ChatResponse> SendChatViaRuntimeAsync(ChatRequest request, CancellationToken cancellationToken)
+        private Task<ChatResponse> SendChatViaRuntimeAsync(ChatRequest request, YuiAiEndpoint endpoint, CancellationToken cancellationToken)
         {
             if (aiRuntimeRouter == null)
             {
@@ -275,7 +286,7 @@ namespace YuiPhysicalAI.UI
             }
 
             request.LanguageCode = YuiUiLocalization.Language;
-            return aiRuntimeRouter.SendChatAsync(request, cancellationToken);
+            return aiRuntimeRouter.SendResolvedChatAsync(request, endpoint, cancellationToken);
         }
 
         private Task<SttResponse> TranscribeViaRuntimeAsync(

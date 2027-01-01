@@ -71,6 +71,50 @@ async def test_weather_provider_geocodes_location_and_fetches_current_weather() 
     assert requests[0].url.params["name"] == "東京"
     assert requests[1].url.path == "/v1/forecast"
     assert requests[1].url.params["latitude"] == "35.6895"
+    assert result.location.timezone == "Asia/Tokyo" and result.current.time == "2026-06-24T15:00"
+    assert result.current.precipitation == 0.0 and result.current.precipitation_unit == "mm"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("bad", [
+    {"daily": {"temperature_2m_max": [20]}},
+    {"current": {"time": "2026-06-24", "temperature_2m": 24}},
+    {"current": {"time": "2026-06-24T15:00"}},
+    {"current": {"time": "2026-06-24T15:00", "temperature_2m": "NaN"}},
+    {"current": {"time": "2026-06-24T15:00", "temperature_2m": None}},
+    {"current": None},
+])
+async def test_invalid_or_undated_observations_are_not_returned_as_current(bad):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(200, json={"results": [{"name": "Tokyo", "latitude": 35.7, "longitude": 139.7,
+                                                           "timezone": "Asia/Tokyo"}]})
+        return httpx.Response(200, json=bad)
+
+    provider = WeatherProvider(Settings(_env_file=None), transport=httpx.MockTransport(handler))
+    with pytest.raises(WeatherProviderError):
+        await provider.current_weather("Tokyo")
+    assert len(requests) == 2
+
+
+@pytest.mark.anyio
+async def test_weather_rejects_private_urls_and_invalid_coordinates_before_forecast():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"results": [{"name": "Tokyo", "latitude": 100, "longitude": 139.7}]})
+
+    provider = WeatherProvider(Settings(_env_file=None), transport=httpx.MockTransport(handler))
+    with pytest.raises(WeatherProviderError):
+        await provider.current_weather("https://example.org/?key=PRIVATE")
+    assert not calls
+    with pytest.raises(WeatherProviderError):
+        await provider.current_weather("Tokyo")
+    assert len(calls) == 1
 
 
 @pytest.mark.anyio

@@ -1,7 +1,9 @@
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using UnityEngine;
 using YuiPhysicalAI.Api;
 using YuiPhysicalAI.Core;
 using YuiPhysicalAI.LocalAI;
@@ -13,6 +15,106 @@ namespace YuiPhysicalAI.Tests.Editor
     {
         private static HealthResponse Backend(bool key) => new HealthResponse { Status = "ok",
             Providers = new Dictionary<string, object> { ["chat_provider"] = "openai", ["openai_configured"] = key } };
+
+        private const BindingFlags PanelMember = BindingFlags.Instance | BindingFlags.NonPublic;
+        private const string Product = "日本製で65インチの有機ELテレビ、評判の良い候補を比較して。";
+
+        private static void Set(YuiChatPanel panel, string name, object value) =>
+            typeof(YuiChatPanel).GetField(name, PanelMember).SetValue(panel, value);
+
+        private static object Call(YuiChatPanel panel, string name, params object[] args) =>
+            typeof(YuiChatPanel).GetMethod(name, PanelMember).Invoke(panel, args);
+
+        private static void WithPanel(System.Action<YuiChatPanel> check)
+        {
+            var owner = new GameObject("IsolatedRoutingTest");
+            owner.SetActive(false);
+            const string source = "Yui.LocalSearch.Provider", suggest = "Yui.LocalSearch.Suggest";
+            var oldSource = PlayerPrefs.GetInt(source, -1);
+            var oldSuggest = PlayerPrefs.GetInt(suggest, -1);
+            try
+            {
+                PlayerPrefs.SetInt(source, 0);
+                PlayerPrefs.SetInt(suggest, 0);
+                var panel = owner.AddComponent<YuiChatPanel>();
+                Set(panel, "conversationMode", YuiConversationModes.Stable);
+                check(panel);
+            }
+            finally
+            {
+                if (oldSource < 0) PlayerPrefs.DeleteKey(source); else PlayerPrefs.SetInt(source, oldSource);
+                if (oldSuggest < 0) PlayerPrefs.DeleteKey(suggest); else PlayerPrefs.SetInt(suggest, oldSuggest);
+                Object.DestroyImmediate(owner);
+            }
+        }
+
+        [TestCase("今日の日付と、今の時刻を教えて", true)]
+        [TestCase("ここの天気を教えて", true)]
+        [TestCase("明日17時45分発、茅場町駅から八潮駅まで", true)]
+        [TestCase("こんにちは", false)]
+        [TestCase("/search 東京の天気", false)]
+        [TestCase("テレビのおすすめを比較して", false)]
+        public void OnlyDedicatedAnswersMaySkipChatPreparation(string input, bool dedicated)
+        {
+            WithPanel(panel => {
+                Set(panel, "backendUrl", "http://127.0.0.1:8005");
+                Assert.That(Call(panel, "PlanDedicatedLookup", input) != null, Is.EqualTo(dedicated));
+                Set(panel, "secretMode", true);
+                Assert.IsNull(Call(panel, "PlanDedicatedLookup", input));
+            });
+        }
+
+        [TestCase(false, YuiAiEndpoint.Local)]
+        [TestCase(true, YuiAiEndpoint.DirectOpenAi)]
+        public void StandaloneAutoSkipsEmptyBackend(bool key, YuiAiEndpoint expected)
+        {
+            WithPanel(panel => {
+                Set(panel, "backendUrl", "");
+                Set(panel, "client", new YuiBackendClient("", allowUnconfigured: true));
+                Set(panel, "routingBackendHealth", Backend(true));
+                Set(panel, "openAiApiKey", key ? "synthetic" : "");
+                var resolved = (Task<YuiAiEndpoint>)Call(panel, "SelectAiEndpointAsync", YuiLocalAiCapability.Chat, CancellationToken.None);
+                Assert.AreEqual(expected, resolved.GetAwaiter().GetResult());
+            });
+        }
+
+        [Test]
+        public void AutoDirectDoesNotReuseLocalComparison()
+        {
+            WithPanel(panel => {
+                PlayerPrefs.SetInt("Yui.LocalSearch.Provider", 3);
+                PlayerPrefs.SetInt("Yui.LocalSearch.Suggest", 1);
+                Set(panel, "backendUrl", "");
+                Set(panel, "openAiApiKey", "synthetic");
+                var local = Call(panel, "ProductKey", Product, YuiAiEndpoint.Local);
+                var direct = Call(panel, "ProductKey", Product, YuiAiEndpoint.DirectOpenAi);
+                Assert.NotNull(local);
+                Assert.NotNull(direct);
+                Assert.AreNotEqual(local, direct);
+            });
+        }
+
+        [TestCase(YuiAiEndpoint.DirectOpenAi)]
+        [TestCase(YuiAiEndpoint.Backend)]
+        [TestCase(YuiAiEndpoint.Local)]
+        public void OrdinaryAutoTurnKeepsTheEndpointAlreadyChosenForThisRequest(YuiAiEndpoint endpoint)
+        {
+            WithPanel(panel => {
+                var router = new YuiAiRuntimeRouter(new YuiLocalAiService(new YuiMockLocalAiRuntime(YuiLocalAiCapability.Chat)),
+                    (_, __) => Task.FromResult(new ChatResponse { Text = "backend" }),
+                    (_, __, ___, ____) => throw new AssertionException("Unexpected STT"),
+                    (_, __, ___, ____, _____) => throw new AssertionException("Unexpected vision")) {
+                    SelectEndpoint = (_, __) => throw new AssertionException("Chat endpoint was selected twice"),
+                    DirectChat = (_, __) => Task.FromResult(new ChatResponse { Text = "direct" })
+                };
+                Set(panel, "aiRuntimeRouter", router);
+                var result = (Task<ChatResponse>)Call(panel, "SendDailyOrChatAsync",
+                    new ChatRequest { Message = "こんにちは" }, endpoint, CancellationToken.None);
+                var answer = result.GetAwaiter().GetResult().Text;
+                if (endpoint == YuiAiEndpoint.Local) Assert.That(answer, Is.Not.Empty.And.Not.EqualTo("backend").And.Not.EqualTo("direct"));
+                else Assert.AreEqual(endpoint == YuiAiEndpoint.Backend ? "backend" : "direct", answer);
+            });
+        }
 
         [TestCase(false, false, YuiAiEndpoint.Local)]
         [TestCase(false, true, YuiAiEndpoint.DirectOpenAi)]

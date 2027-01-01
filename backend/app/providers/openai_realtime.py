@@ -25,7 +25,9 @@ from app.models.realtime import (
     RealtimeProbeResponse,
     RealtimeStatusResponse,
 )
-from app.providers.openai_tools import build_web_search_tools
+from app.providers.openai_tools import (
+    build_web_search_tools, daily_guidance, live_answer_unavailable, requires_search, unverified_daily_search,
+)
 
 try:
     from fastapi import WebSocket
@@ -239,7 +241,7 @@ class RealtimeProvider:
         translated_text = await run_in_threadpool(
             self._translate_text_for_realtime,
             input_transcript,
-            (user_id or self.settings.default_user_id) if not (secret or character_id) else "isolated-translation",
+            None if secret or character_id else (user_id or self.settings.default_user_id),
         )
         translated_text = translated_text.strip()
         if not translated_text:
@@ -783,7 +785,7 @@ class RealtimeProvider:
             raise RealtimeProviderError(str(exc)) from exc
         return getattr(transcription, "text", "") or ""
 
-    def _translate_text_for_realtime(self, text: str, user_id: str) -> str:
+    def _translate_text_for_realtime(self, text: str, user_id: str | None) -> str:
         client = OpenAI(api_key=self.settings.openai_api_key)
         instructions = (
             "Translate between Japanese and English. "
@@ -793,7 +795,7 @@ class RealtimeProvider:
             "Preserve every meaning-bearing detail, including limiting words, conditions, negation, quantities, and proper nouns. "
             "Do not answer the user's question and do not add prefaces."
         )
-        context = self._translation_context_text(user_id)
+        context = self._translation_context_text(user_id) if user_id is not None else ""
         user_input = text if not context else context + "\n\nCurrent input:\n" + text
         try:
             response = client.responses.create(
@@ -801,6 +803,7 @@ class RealtimeProvider:
                 instructions=instructions,
                 input=user_input,
                 max_output_tokens=160,
+                store=False,
             )
         except OpenAIError as exc:
             raise RealtimeProviderError(str(exc)) from exc
@@ -808,18 +811,29 @@ class RealtimeProvider:
 
     def _generate_voice_text_reply(self, client: object, text: str, instructions: str) -> str:
         tools = build_web_search_tools(self.settings, text)
+        language = "ja" if re.search(r"[ぁ-んァ-ン一-龥]", text) else "en"
+        if not tools:
+            unavailable = live_answer_unavailable(text, language)
+            if unavailable:
+                return unavailable
         request_params = {
             "model": self.settings.openai_chat_model,
-            "instructions": instructions,
+            "instructions": instructions + daily_guidance(text, grounded=bool(tools)),
             "input": text,
             "max_output_tokens": self.settings.openai_max_output_tokens,
+            "store": False,
         }
         if tools:
             request_params["tools"] = tools
+            request_params["include"] = ["web_search_call.action.sources"]
+            if requires_search(text):
+                request_params["tool_choice"] = "required"
         try:
             response = client.responses.create(**request_params)
         except OpenAIError as exc:
             raise RealtimeProviderError(str(exc)) from exc
+        if tools and (notice := unverified_daily_search(text, response, language, required="tool_choice" in request_params)):
+            return notice
         return (getattr(response, "output_text", "") or "").strip()
 
     def _translation_context_text(self, user_id: str) -> str:
@@ -868,7 +882,12 @@ class RealtimeProvider:
         return "".join(parts).strip()
 
     def _with_realtime_context(self, instructions: str, user_id: str, mode: RealtimeMode, character_id: str | None = None, secret: bool = False) -> str:
-        if mode != "translate" and ROLE_GUIDANCE not in instructions:
+        if mode == "translate":
+            # Match the WAV path. Only legacy, non-private translation may
+            # reuse previous translations, never ordinary chat or memories.
+            history = "" if secret or character_id else self._translation_context_text(user_id)
+            return instructions.rstrip() + "\n\n" + history if history else instructions
+        if ROLE_GUIDANCE not in instructions:
             instructions = instructions.rstrip() + "\n" + ROLE_GUIDANCE
         context_parts: list[str] = []
         if self.memory_repository is not None:
@@ -933,7 +952,8 @@ class RealtimeProvider:
         except Exception:
             return
 
-        if self.memory_repository is None:
+        # A request to translate "remember ..." is not a request to store it.
+        if mode == "translate" or self.memory_repository is None:
             return
         if not any(keyword in user_text for keyword in ("覚えて", "記憶して", "忘れないで", "remember")):
             return

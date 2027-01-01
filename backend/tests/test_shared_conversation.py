@@ -221,3 +221,32 @@ def test_old_client_pulls_invalidated_interpretation_without_blocking_other_reco
     merged=push(c,auth,char,[old,memory('new','私は紅茶が好き','')])
     assert next(x for x in merged['items'] if x['id']==linked['id'])['deleted']
     assert next(x for x in merged['items'] if x['id']=='new')['value']['content']=='私は紅茶が好き'
+
+
+def test_deleted_v1_turn_cannot_be_regenerated_by_retry(shared):
+    c, auth, char, calls = shared
+    body = {"request_id": "gone", "session_id": "one", "message": "こんにちは"}
+    url = endpoint(char, "/chat")
+    assert c.post(url, json=body).status_code == 200
+    user = next(item for item in push(c, auth, char, [])["items"] if item["id"] == "backend:gone:user")
+    push(c, auth, char, [dict(kind="history", id=user["id"], base_version=user["version"], deleted=True)])
+    assert c.post(url, json=body).status_code == 409
+    assert len(calls) == 1
+
+
+def test_v1_forget_during_generation_rejects_stale_response(shared, monkeypatch):
+    c, auth, char, _ = shared
+    state = push(c, auth, char, [memory("prior", "私は猫が好きです", "")])
+    version = next(i["version"] for i in state["items"] if i["id"] == "prior")
+
+    class Provider:
+        async def generate(self, request, history):
+            assert "猫" in request.context.extra["character_memory"]
+            import asyncio
+            await asyncio.to_thread(push, c, auth, char, [memory("prior", "", "", version, True)])
+            return ChatResponse(text="猫")
+
+    monkeypatch.setattr(ProviderRouter, "chat", lambda self: Provider())
+    response = c.post(endpoint(char, "/chat"), json={"request_id": "late", "session_id": "one", "message": "猫のことは？"})
+    assert response.status_code == 409
+    assert not any(i["kind"] == "history" for i in push(c, auth, char, [])["items"])

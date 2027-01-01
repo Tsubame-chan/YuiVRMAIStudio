@@ -114,7 +114,7 @@ namespace YuiPhysicalAI.UI
         private YuiCompanionWorkClient WorkTrialClient(out string localCharacter)
         {
             if (secretMode) throw new InvalidOperationException("Secret Modeでは外部の作業担当へ送信できません。");
-            if (pendingVisionImageAttachment.HasImage)
+            if (pendingVisionImageAttachment.HasImage || pendingDocument != null)
                 throw new InvalidOperationException("この試験接続は画像添付に対応していません。画像を外してから依頼してください。");
             var config = JsonConvert.DeserializeObject<WorkTrialConfig>(File.ReadAllText(WorkTrialConfigPath));
             if (config?.Enabled != true || string.IsNullOrWhiteSpace(config.ConnectionId))
@@ -330,7 +330,7 @@ namespace YuiPhysicalAI.UI
                 // refer to an already answered or superseded question.
                 var worker = WorkTrialClient(out _);
                 var list = await worker.ListAsync(cancellationTokenSource.Token, fullScan: true);
-                var waiting = list?.Items?.FirstOrDefault(item => item?.State == "waiting_user");
+                var waiting = list?.Items?.FirstOrDefault(item => item?.State == "waiting_user" && !YuiMuseRequest.TryRead(item.Request, out _));
                 if (waiting == null)
                 {
                     await SendCompanionWorkTrialAsync(message);
@@ -542,7 +542,7 @@ namespace YuiPhysicalAI.UI
                 var fullScan = DateTime.UtcNow >= companionWorkNextFullScanUtc;
                 var list = await worker.ListAsync(cancellation, fullScan);
                 if (fullScan) companionWorkNextFullScanUtc = DateTime.UtcNow.AddMinutes(5);
-                var newest = list?.Items?.FirstOrDefault();
+                var newest = list?.Items?.FirstOrDefault(item => item != null && !YuiMuseRequest.TryRead(item.Request, out _));
                 if (!isSending && ChatCharacterId() == localCharacter &&
                     YuiChatRequestModes.IsWork(chatInteractionMode) && newest != null)
                 {
@@ -571,7 +571,7 @@ namespace YuiPhysicalAI.UI
                 foreach (var item in (list?.Items ?? new List<YuiCompanionActivityDetails>()).AsEnumerable().Reverse())
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    if (item?.ActivityId == null) continue;
+                    if (item?.ActivityId == null || YuiMuseRequest.TryRead(item.Request, out _)) continue;
                     if (companionWorkRevisions.TryGetValue(item.ActivityId, out var knownRevision) &&
                         knownRevision == item.Revision) continue;
                     var detail = await client.CompanionActivityDetailsAsync(item.CharacterId,

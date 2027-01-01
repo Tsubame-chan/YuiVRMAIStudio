@@ -795,11 +795,9 @@ namespace YuiPhysicalAI.UI
                 realtimeAudioPcmBuffer.Clear();
                 realtimeAudioPcmQueue.Clear();
             }
-            if (audioSource != null)
-            {
-                audioSource.Stop();
-                audioSource.clip = null;
-            }
+            // Stop is also used for ordinary speech and history replay. Detaching
+            // the clip here without disposing it leaves nothing for their finally.
+            ReleaseCurrentPlaybackClip(collectMobileGarbage: false);
         }
 
         private static string TryExtractRealtimeErrorCode(string messageText)

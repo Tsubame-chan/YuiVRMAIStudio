@@ -11,7 +11,11 @@ namespace YuiPhysicalAI.UI
         private readonly string directory;
         private YuiTextArchive ArchiveStore => new YuiTextArchive(Path.Combine(directory, "answers.jsonl"));
         public YuiSavedResultStore(string directory) { this.directory = directory; }
-        public YuiTextArchive.Page Page(int offset, int limit) { MigrateLegacy(); return ArchiveStore.ReadPage(offset, limit); }
+        public YuiTextArchive.Page Page(int offset, int limit, string query = null)
+        {
+            MigrateLegacy();
+            return ArchiveStore.ReadPage(offset, limit, query: query);
+        }
         public string[] List() => Page(0, int.MaxValue).Items.Select(x => x.Id).ToArray();
         public string Read(string id) => Find(id).Text;
         public string Metadata(string id) => Find(id).Metadata;

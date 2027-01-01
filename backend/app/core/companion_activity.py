@@ -268,7 +268,7 @@ class ActivityStore:
             if (row is None):
                 raise HTTPException(404, {"code": "report_unavailable"})
             if (not row["applied"] or row["request_revision"] != row["report_revision"] or
-                    row["kind"] not in {"question", "result"} or
+                    row["kind"] not in {"progress", "question", "result"} or
                     row["state"] in {"cancel_requested", "cancelled", "failed"}):
                 return {"claimed": False, "reason": "not_presentable"}
             delivery = db.execute("SELECT * FROM companion_v2_activity_speech WHERE report_op_id=?",

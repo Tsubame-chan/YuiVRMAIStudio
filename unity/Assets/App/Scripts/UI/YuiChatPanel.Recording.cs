@@ -209,6 +209,7 @@ namespace YuiPhysicalAI.UI
                 voiceOperation.Token.ThrowIfCancellationRequested();
                 activeVoiceCancellation = null;
                 isSending = false;
+                startingRecording = false;
                 await SendMessageAsync(message);
             }
             catch (OperationCanceledException) { SetStatus("停止しました"); }
@@ -220,9 +221,14 @@ namespace YuiPhysicalAI.UI
             }
             finally
             {
-                if (activeVoiceCancellation == voiceOperation) activeVoiceCancellation = null;
-                isSending = false;
-                SetInteractable(true);
+                // A successful transcription hands the composer to chat, which
+                // can already be processing an interruption when this resumes.
+                if (activeVoiceCancellation == voiceOperation)
+                {
+                    activeVoiceCancellation = null;
+                    isSending = false;
+                    SetInteractable(true);
+                }
                 UpdateMicrophoneLevel(0f);
             }
         }
@@ -481,9 +487,14 @@ namespace YuiPhysicalAI.UI
             }
             finally
             {
-                if (activeVoiceCancellation == voiceOperation) activeVoiceCancellation = null;
-                isSending = false;
-                SetInteractable(true);
+                // A successful transcription hands the composer to chat, which
+                // can already be processing an interruption when this resumes.
+                if (activeVoiceCancellation == voiceOperation)
+                {
+                    activeVoiceCancellation = null;
+                    isSending = false;
+                    SetInteractable(true);
+                }
             }
         }
 

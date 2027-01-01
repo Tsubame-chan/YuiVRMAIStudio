@@ -738,7 +738,7 @@ namespace YuiPhysicalAI.UI
                 var safeBottom = Screen.height > 0 ? Screen.safeArea.yMin / Screen.height : 0f;
                 defaultOrbitDistance = Mathf.Max(defaultOrbitDistance, YuiAvatarFraming.RequiredOrbitDistance(
                     avatarRoot, pivot, lookRotation, hiddenFieldOfView, targetCamera.aspect,
-                    safeBottom + .025f, safeTop - .025f));
+                    safeBottom + (Avatar.YuiStageMotion.PreviewEnabled && !cameraEditMode && !consoleVisible ? .085f : .025f), safeTop - .025f));
             }
 
             currentYaw = defaultYaw;
@@ -858,6 +858,13 @@ namespace YuiPhysicalAI.UI
             if (hips != null) {
                 cachedPivot = hips.position;
                 if (head != null) cachedPivot.y = Mathf.Lerp(hips.position.y,head.position.y,.2f);
+                // Leave room for the illuminated platform in full-body view.
+                // Only the camera target height changes, never the yaw axis or saved poses.
+                if (Avatar.YuiStageMotion.PreviewEnabled && head && !cameraEditMode && !consoleVisible)
+                {
+                    var foot = animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+                    if (foot) cachedPivot.y = Mathf.Lerp(foot.position.y,head.position.y,.575f);
+                }
             } else if (TryGetAvatarBounds(out var bounds)) {
                 cachedPivot = bounds.center;
             } else cachedPivot = avatarRoot.position + Vector3.up * orbitPivotHeightOffset;

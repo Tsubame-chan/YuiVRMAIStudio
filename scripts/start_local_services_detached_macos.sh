@@ -221,7 +221,12 @@ start_irodori_if_configured() {
 
   if [[ -n "${IRODORI_START_COMMAND:-}" ]]; then
     echo "[Yui services] Starting Irodori TTS with IRODORI_START_COMMAND"
-    nohup /usr/bin/env -u PYTHONHOME -u PYTHONPATH /bin/bash -lc "$IRODORI_START_COMMAND" >"$out_log" 2>"$err_log" < /dev/null &
+    # A raw executable path can contain spaces. Preserve the shell syntax of full commands.
+    local launch_command="$IRODORI_START_COMMAND"
+    if [[ "$launch_command" == /* && -f "$launch_command" && -x "$launch_command" ]]; then
+      printf -v launch_command 'exec %q' "$IRODORI_START_COMMAND"
+    fi
+    nohup /usr/bin/env -u PYTHONHOME -u PYTHONPATH /bin/bash -lc "$launch_command" >"$out_log" 2>"$err_log" < /dev/null &
     local irodori_pid=$!
     echo "$irodori_pid" > "$RUNTIME_DIR/irodori.pid"
     record_owned_pid "irodori" "$irodori_pid"

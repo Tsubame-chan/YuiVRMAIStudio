@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -39,6 +40,53 @@ namespace YuiPhysicalAI.LocalAI
             return Path.Combine(Application.streamingAssetsPath, ModelDirectoryName, ModelFileName(pack));
         }
 
+        // Cheap enough for the settings and runtime checks. Full verification runs
+        // on a staged download, never on each chat turn.
+        public static bool HasExpectedSize(YuiLocalAiModelPack pack, string path)
+        {
+            if (pack == null || string.IsNullOrEmpty(path) || path.Contains("://")) return false;
+            try
+            {
+                var file = new FileInfo(path);
+                return file.Exists && file.Length > 0 && (pack.FileBytes <= 0 || file.Length == pack.FileBytes);
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        public static string InstalledPath(YuiLocalAiModelPack pack)
+        {
+            if (pack == null || string.IsNullOrEmpty(ModelFileName(pack))) return null;
+            var persistent = PersistentModelPath(pack);
+            if (HasExpectedSize(pack, persistent)) return persistent;
+            var streaming = StreamingAssetsModelPath(pack);
+            return HasExpectedSize(pack, streaming) ? streaming : null;
+        }
+
+        public static async Task InstallVerifiedDownloadAsync(YuiLocalAiModelPack pack, string stage, string destination, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!HasExpectedSize(pack, stage)) throw new InvalidDataException("Model size mismatch.");
+            await Task.Run(() =>
+            {
+                using var file = File.OpenRead(stage);
+                using var hash = SHA256.Create();
+                var buffer = new byte[1024 * 1024];
+                int count;
+                while ((count = file.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    hash.TransformBlock(buffer, 0, count, null, 0);
+                }
+                hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                if (!string.Equals(BitConverter.ToString(hash.Hash).Replace("-", ""), pack.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Model checksum mismatch.");
+            }, token);
+            token.ThrowIfCancellationRequested();
+            if (!File.Exists(destination)) File.Move(stage, destination);
+            else File.Replace(stage, destination, null);
+        }
+
         public static string RuntimeCacheDirectory(YuiLocalAiModelPack pack)
         {
             // Chat and image understanding can share one model. Keying by their
@@ -59,17 +107,11 @@ namespace YuiPhysicalAI.LocalAI
                 throw new FileNotFoundException("Local AI model pack does not define a runtime model file name.");
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             var persistentPath = PersistentModelPath(pack);
-            if (File.Exists(persistentPath))
-            {
-                return persistentPath;
-            }
-
+            if (HasExpectedSize(pack, persistentPath)) return persistentPath;
             var streamingPath = StreamingAssetsModelPath(pack);
-            if (File.Exists(streamingPath))
-            {
-                return streamingPath;
-            }
+            if (HasExpectedSize(pack, streamingPath)) return streamingPath;
 
             if (streamingPath.Contains("://", StringComparison.Ordinal))
             {
@@ -89,7 +131,10 @@ namespace YuiPhysicalAI.LocalAI
                     cancellationToken.ThrowIfCancellationRequested();
                     if (request.result == UnityWebRequest.Result.Success)
                     {
-                        File.Move(stage, persistentPath);
+                        if (!HasExpectedSize(pack, stage))
+                            throw new InvalidDataException("Packaged model size mismatch.");
+                        if (File.Exists(persistentPath)) File.Replace(stage, persistentPath, null);
+                        else File.Move(stage, persistentPath);
                         return persistentPath;
                     }
                 }

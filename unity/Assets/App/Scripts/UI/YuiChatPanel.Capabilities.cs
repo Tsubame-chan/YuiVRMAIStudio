@@ -48,7 +48,9 @@ namespace YuiPhysicalAI.UI
 
         public async Task RefreshCapabilitySnapshotAsync(CancellationToken cancellationToken)
         {
-            if (client == null)
+            // Opening settings must not start a PC connection for a standalone phone.
+            if (client == null || (Application.isMobilePlatform &&
+                (!RequiresBackend || string.IsNullOrWhiteSpace(backendUrl))))
             {
                 return;
             }
@@ -112,8 +114,7 @@ namespace YuiPhysicalAI.UI
                 return true;
             }
 
-            return System.IO.File.Exists(YuiLocalAiModelPathResolver.PersistentModelPath(pack))
-                || System.IO.File.Exists(YuiLocalAiModelPathResolver.StreamingAssetsModelPath(pack));
+            return YuiLocalModelSelection.Installed(pack);
         }
     }
 }

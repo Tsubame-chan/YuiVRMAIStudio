@@ -11,6 +11,7 @@ namespace YuiPhysicalAI.UI
         [SerializeField] private Image background;
         [SerializeField] private Text speakerText;
         [SerializeField] private Text bodyText;
+        internal RectTransform BodyRect => bodyText != null ? bodyText.rectTransform : null;
         [SerializeField] private RectTransform actionsRect;
         [SerializeField] private Button copyButton;
         [SerializeField] private Text copyButtonText;
@@ -59,7 +60,25 @@ namespace YuiPhysicalAI.UI
             messageMode = mode; messageSpeaker = speaker;
             copyText = originalText ?? text ?? string.Empty;
             currentLinks = links ?? System.Array.Empty<YuiChatLink>();
-            linksExpanded = false;
+            const string separator = "\n\nSources\n";
+            int end = text?.LastIndexOf(separator, System.StringComparison.Ordinal) ?? -1;
+            bool cited = !alignRight && !localizeBody && speaker != "System" && end >= 0 && currentLinks.Count > 0;
+            if (cited)
+            {
+                // Keep the original (with URLs) for copy/save. Expand real link controls
+                // below the answer instead of drawing walls of duplicated URLs.
+                var list = text.Substring(end + separator.Length);
+                var rows = list.Split('\n');
+                bool firstLink = rows[0].Contains("http");
+                if ((firstLink || rows.Length > 1) && System.Array.TrueForAll(rows, line =>
+                        line.Length == 0 || line.Contains("http") || line.StartsWith("参照先") || line.StartsWith("Pages consulted")))
+                    text = text.Substring(0, end).TrimEnd();
+                if (!text.Contains('\u0060'))
+                    text = System.Text.RegularExpressions.Regex.Replace(text, @"\*\*([^\r\n*]+)\*\*", "$1");
+            }
+            // A long bibliography can fill the entire scrolled-to-bottom chat.
+            // Leave inline citations active and expose single-action links immediately.
+            linksExpanded = cited && currentLinks.Count == 1;
 
             if (speakerText != null)
             {
@@ -71,6 +90,9 @@ namespace YuiPhysicalAI.UI
             {
                 if (speaker == "System" || localizeBody) YuiUiLocalization.Set(bodyText,text); else bodyText.text = text;
                 bodyText.color = bodyColor;
+                var inline = bodyText.GetComponent<YuiInlineCitation>();
+                if (cited && !inline) inline = bodyText.gameObject.AddComponent<YuiInlineCitation>();
+                if (inline) inline.Bind(text, cited ? currentLinks : null);
             }
 
             if (background != null)
@@ -392,6 +414,11 @@ namespace YuiPhysicalAI.UI
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(bubbleRect);
             }
+            if (linksExpanded && linkRows.Count > 0)
+            {
+                // Reveal the first entry where it was expanded, including in older turns.
+                YuiScrollIntoView.Reveal((RectTransform)linkRows[0].transform);
+            }
         }
 
         private void RebuildLinkRows(Font font)
@@ -418,7 +445,7 @@ namespace YuiPhysicalAI.UI
 
             foreach (var link in currentLinks)
             {
-                var row = CreateLinkRow(linksRect, link, font);
+                var row = CreateLinkRow(linksRect, link, font, linkRows.Count + 1);
                 linkRows.Add(row);
             }
         }
@@ -465,7 +492,7 @@ namespace YuiPhysicalAI.UI
             return button;
         }
 
-        private static GameObject CreateLinkRow(Transform parent, YuiChatLink link, Font font)
+        private static GameObject CreateLinkRow(Transform parent, YuiChatLink link, Font font, int index)
         {
             var row = new GameObject("LinkRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.transform.SetParent(parent, false);
@@ -503,7 +530,11 @@ namespace YuiPhysicalAI.UI
             var openLabel = openButton.GetComponentInChildren<Text>(true);
             if (openLabel != null)
             {
-                openLabel.text = link.CompactLabel;
+                var host = System.Uri.TryCreate(link.Url, System.UriKind.Absolute, out var uri) ? uri.Host : "";
+                var name = link.CompactLabel;
+                openLabel.supportRichText = false;
+                openLabel.text = $"[{index}] {host}" + (name.StartsWith(host) ? name.Substring(host.Length) : "  " + name);
+                openLabel.color = new Color32(123, 215, 255, 255);
                 openLabel.alignment = TextAnchor.MiddleLeft;
             }
             openButton.onClick.AddListener(() => Application.OpenURL(link.Url));

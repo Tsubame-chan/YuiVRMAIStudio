@@ -9,6 +9,10 @@ from app.models.memory import MemoryItem, MemorySaveRequest, MemorySearchRequest
 from app.models.usage import UsageLimits, UsageResponse
 
 
+class ChatTurnConflict(ValueError):
+    """A request ID was reused for a different conversation or message."""
+
+
 class ChatRepository:
     def __init__(self, database_url: str):
         self.database_url = database_url
@@ -18,17 +22,28 @@ class ChatRepository:
         connection.row_factory = sqlite3.Row
         return connection
 
-    def get_cached_response(self, request_id: str, user_id: str | None = None, character_id: str | None = None, session_id: str | None = None, task_id: str | None = None) -> ChatResponse | None:
-        with self._connect() as connection:
-            row = connection.execute(
-                """SELECT response_json FROM chat_responses WHERE request_id = ?
-                AND (? IS NULL OR user_id = ?) AND character_id IS ? AND session_id IS ? AND task_id IS ?""",
-                (request_id, user_id, user_id, character_id, session_id, task_id),
-            ).fetchone()
-
+    @staticmethod
+    def _cached_response(connection, request_id, user_id, character_id, session_id, task_id, user_message):
+        row = connection.execute(
+            """SELECT r.user_id, r.character_id, r.session_id, r.task_id, r.response_json, c.message
+               FROM chat_responses r LEFT JOIN conversations c ON c.request_id = r.request_id AND c.role = 'user'
+               WHERE r.request_id = ?""", (request_id,),
+        ).fetchone()
         if row is None:
             return None
+        scope_matches = (user_id is None or row["user_id"] == user_id) and (
+            row["character_id"], row["session_id"], row["task_id"]) == (character_id, session_id, task_id)
+        if user_message is not None and (not scope_matches or user_message != row["message"]):
+            raise ChatTurnConflict
+        if not scope_matches:
+            return None
         return ChatResponse.model_validate_json(row["response_json"])
+
+    def get_cached_response(self, request_id: str, user_id: str | None = None, character_id: str | None = None,
+                            session_id: str | None = None, task_id: str | None = None,
+                            user_message: str | None = None) -> ChatResponse | None:
+        with self._connect() as connection:
+            return self._cached_response(connection, request_id, user_id, character_id, session_id, task_id, user_message)
 
     def list_recent_messages(self, user_id: str, limit: int = 12, character_id: str | None = None, session_id: str | None = None) -> list[dict[str, str]]:
         with self._connect() as connection:
@@ -61,6 +76,7 @@ class ChatRepository:
                 SELECT role, message
                 FROM conversations
                 WHERE user_id = ?
+                  AND character_id IS NULL AND session_id IS NULL
                   AND metadata_json LIKE ?
                 ORDER BY id DESC
                 LIMIT ?
@@ -115,15 +131,18 @@ class ChatRepository:
         character_id: str | None = None,
         session_id: str | None = None,
         task_id: str | None = None,
-    ) -> None:
+    ) -> ChatResponse | None:
+        """Return the original reply when a concurrent retry won the write."""
         response_json = response.model_dump_json()
         metadata_json = json.dumps(usage_metadata or {}, ensure_ascii=False)
 
         with self._connect() as connection:
             connection.execute("PRAGMA foreign_keys=ON;")
             connection.execute("BEGIN IMMEDIATE")
-            if connection.execute("SELECT 1 FROM chat_responses WHERE request_id = ?", (request_id,)).fetchone():
-                return
+            cached = self._cached_response(
+                connection, request_id, user_id, character_id, session_id, task_id, user_message)
+            if cached is not None:
+                return cached
             try:
                 connection.execute(
                     """
@@ -134,8 +153,9 @@ class ChatRepository:
                     """,
                     (request_id, user_id, user_message, provider, model, metadata_json, character_id, session_id, task_id),
                 )
-            except sqlite3.IntegrityError:
-                pass
+            except sqlite3.IntegrityError as exc:
+                # An orphaned request ID cannot safely acquire a second reply.
+                raise ChatTurnConflict from exc
 
             connection.execute(
                 """
@@ -225,18 +245,17 @@ class MemoryRepository:
         )
 
     def search(self, request: MemorySearchRequest) -> list[MemoryItem]:
-        pattern = f"%{request.query}%"
         with self._connect() as connection:
             rows = connection.execute(
                 """
                 SELECT id, content, importance, tags_json
                 FROM memories
                 WHERE user_id = ? AND character_id IS ?
-                  AND (content LIKE ? OR tags_json LIKE ?)
+                  AND (instr(lower(content), lower(?)) > 0 OR instr(lower(tags_json), lower(?)) > 0)
                 ORDER BY importance DESC, updated_at DESC, id DESC
                 LIMIT ? OFFSET ?
                 """,
-                (request.user_id, request.character_id, pattern, pattern, request.limit, request.offset),
+                (request.user_id, request.character_id, request.query, request.query, request.limit, request.offset),
             ).fetchall()
 
         return [

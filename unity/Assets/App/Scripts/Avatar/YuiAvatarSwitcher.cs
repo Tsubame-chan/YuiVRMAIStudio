@@ -223,6 +223,13 @@ namespace YuiPhysicalAI.Avatar
 
             if (avatarController != null)
             {
+                if (YuiStageMotion.PreviewEnabled && animator != null)
+                {
+                    var stage = activeAvatar.GetComponent<YuiStageMotion>() ?? activeAvatar.AddComponent<YuiStageMotion>();
+                    stage.Bind(animator, activeAvatar == demoAvatar || activeAvatar == distributionAvatar);
+                    avatarController.StageMotion = stage;
+                }
+                else avatarController.StageMotion = null;
                 avatarController.ConfigureAvatarTargets(animator, faceRenderer, presence);
                 avatarController.SetSpeechAudioSource(speechAudioSource);
             }

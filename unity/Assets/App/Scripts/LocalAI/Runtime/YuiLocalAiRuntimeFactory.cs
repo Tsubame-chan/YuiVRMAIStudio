@@ -95,7 +95,7 @@ namespace YuiPhysicalAI.LocalAI
 
             var modelFileName = YuiLocalAiModelPathResolver.ModelFileName(pack);
             var persistentPath = YuiLocalAiModelPathResolver.PersistentModelPath(pack);
-            if (!string.IsNullOrWhiteSpace(modelFileName) && File.Exists(persistentPath))
+            if (!string.IsNullOrWhiteSpace(modelFileName) && YuiLocalAiModelPathResolver.HasExpectedSize(pack, persistentPath))
             {
                 return true;
             }
@@ -109,7 +109,8 @@ namespace YuiPhysicalAI.LocalAI
                 return true;
             }
 
-            return File.Exists(streamingPath) || Directory.Exists(streamingPath);
+            return YuiLocalAiModelPathResolver.HasExpectedSize(pack, streamingPath)
+                || (pack.FileBytes <= 0 && Directory.Exists(streamingPath));
         }
 
         private static bool HasGoogleAiEdgePacks(YuiLocalAiModelRegistry registry)

@@ -55,7 +55,9 @@ namespace YuiPhysicalAI.UI
             SavedDataText(root, YuiUiLocalization.Text("Conversation text, character memories, saved answers, and imported avatars are stored on this device until you delete them. Secret mode reads existing character memories without saving new conversations or memories, but still sends requests through your selected AI and voice connections. OpenAI mode sends data directly to OpenAI; Backend mode uses the server and providers configured by its administrator. On-device AI does not send your messages to an AI server. Model downloads contact the hosting service. The iOS/macOS app stores your API key in Keychain. Windows/Android currently use app settings. Removing an API key in Settings deletes the saved key.") + "\n\n" +
                 YuiUiLocalization.Text("Withdrawing permission affects future requests; it does not delete data already received by a server. For server retention or deletion, contact its administrator or provider."));
             ComposerButton(root, "Withdraw", "Withdraw sharing permission", () => {
+                PlayerPrefs.DeleteKey(QueryGrant);
                 YuiExternalDataConsent.RevokeAll();
+                ForgetToolSession();
                 Destroy(root.gameObject); RefreshCharacterSettings();
             }, .03f, .05f, .59f, .17f);
             ComposerButton(root, "Policy", YuiSimpleDialog.L("プライバシーポリシー", "Privacy policy"), () =>
@@ -70,11 +72,12 @@ namespace YuiPhysicalAI.UI
 
         public async Task<bool> RecoverSavedApiKeyAsync()
         {
-            if (!await YuiApiKeyStore.RecoverAsync()) return false;
+            if (!await YuiApiKeyStore.RecoverAsync() || !this) return false;
             openAiApiKey = YuiApiKeyStore.Read();
             directOpenAiClient = null;
             ConfigureAiRuntimeRouter();
-            return true;
+            if (IsDirectOpenAiConversationMode() && !isSending && !isRecording) SetStatus("API ready");
+            return !string.IsNullOrWhiteSpace(openAiApiKey);
         }
     }
 }

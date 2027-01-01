@@ -66,7 +66,8 @@ namespace YuiPhysicalAI.UI
                     MigrateRecentDialogue();
                     _=RestoreConversationViewAsync();
                     latestVision = null; retryChatMessage = null;
-                    pendingVisionImageAttachment.MarkConsumedAfterSuccessfulChat();
+                    ForgetToolSession();
+                    ClearToolAttachment();
                     ConfigureAiRuntimeRouter(); ConfigureChatdollKitVoicevoxTts();
                 }
             }

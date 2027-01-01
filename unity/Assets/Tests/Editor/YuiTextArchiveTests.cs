@@ -17,6 +17,43 @@ namespace YuiPhysicalAI.Tests
         [TearDown] public void Cleanup() { Directory.Delete(directory,true); }
         private static YuiTextArchive.Entry Record(int i,string text=null,string mode="talk") => new YuiTextArchive.Entry {Id="id-"+i,Text=text??"message "+i,Mode=mode};
 
+        [Test] public void QueryFiltersBeforePagingAndHonorsModeSnapshotAndLatestRecord()
+        {
+            var archive = new YuiTextArchive(path);
+            archive.Append(Record(1, "旅のMemoを残す"));
+            archive.Append(Record(2, "no match"));
+            archive.Append(Record(3, "旅のMEMO"));
+            archive.Append(Record(4, "旅のmemo", "work"));
+            archive.Append(Record(5, "旅のmemo"));
+            archive.Append(Record(5, "replaced"));
+            archive.Append(new YuiTextArchive.Entry { Id = "empty", Mode = "talk" });
+            var snapshot = archive.Length;
+            archive.Append(Record(6, "旅のmemo"));
+            var first = archive.ReadPage(0, 1, "talk", snapshot, "  旅のmeMo　");
+            Assert.AreEqual("id-3", first.Items.Single().Id);
+            Assert.IsTrue(first.HasOlder);
+            var last = archive.ReadPage(1, 1, "talk", snapshot, "旅のmemo");
+            Assert.AreEqual("id-1", last.Items.Single().Id);
+            Assert.IsFalse(last.HasOlder);
+            CollectionAssert.AreEqual(archive.ReadPage(0, 20).Items.Select(x => x.Id),
+                archive.ReadPage(0, 20, query: "　 ").Items.Select(x => x.Id));
+        }
+
+        [Test] public void SavedSearchMatchesOnlyLiveBodyTextIncludingMigratedMarkdown()
+        {
+            File.WriteAllText(Path.Combine(directory, "old.md"), "older Result");
+            var store = new YuiSavedResultStore(directory);
+            var id = store.Save("new RESULT", null);
+            store.Save("other", "result", "result");
+            store.Archive(store.Save("archived result", null));
+            var page = store.Page(0, 1, " result ");
+            Assert.AreEqual(id, page.Items.Single().Id);
+            Assert.IsTrue(page.HasOlder);
+            Assert.AreEqual("old.md", store.Page(1, 1, "result").Items.Single().Id);
+            Assert.IsEmpty(store.Page(0, 5, "old.md").Items);
+            Assert.AreEqual(3, store.Page(0, 5, " ").Items.Count);
+        }
+
         [Test] public void SavedAnswersRetainOriginalSpeakerAndMode()
         {
             var saved = new YuiSavedResultStore(Path.Combine(directory, "saved"));

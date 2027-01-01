@@ -31,6 +31,12 @@ namespace YuiPhysicalAI.Core
             PlayerPrefs.SetString(Ledger, PlayerPrefs.GetString(Ledger, "") + "|" + Id(destination) + "|");
             PlayerPrefs.Save();
         }
+        public static void Revoke(string destination)
+        {
+            var item = "|" + Id(destination) + "|";
+            PlayerPrefs.SetString(Ledger, PlayerPrefs.GetString(Ledger, "").Replace(item, ""));
+            PlayerPrefs.Save();
+        }
         public static void RevokeAll() { PlayerPrefs.DeleteKey(Ledger); PlayerPrefs.Save(); }
 
         // Used at the actual transport boundary, including fallback paths.

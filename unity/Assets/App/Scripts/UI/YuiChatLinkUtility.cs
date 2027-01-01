@@ -83,11 +83,77 @@ namespace YuiPhysicalAI.UI
         // Code samples are content, not navigation. Keep their bytes and indentation intact.
         private static readonly Regex CodeRegex = new Regex(@"```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\r\n]+`");
         private static readonly Regex MarkdownLinkRegex = new Regex(
-            @"\[(?<label>[^\]\r\n]+)\]\((?<url>(?:https?://|www\.)(?:[^\s()]+|\([^\s()]*\))+)\)", RegexOptions.IgnoreCase);
+            @"\[(?<label>[^\]\r\n]+)\]\((?<url>(?:https?://|www\.)(?:[^\s()]|\([^\s()]*\))+)\)", RegexOptions.IgnoreCase);
         private static readonly Regex RawUrlRegex = new Regex(
-            @"(?:https?://|www\.)(?:[^\s　<>""`\[\]()）】」』、。]+|\([^\s()]*\))+", RegexOptions.IgnoreCase);
+            @"(?:https?://|www\.)(?:[^\s　<>""`\[\]()）】」』、。]|\([^\s()]*\))+", RegexOptions.IgnoreCase);
         private static readonly Regex BracketDomainRegex = new Regex(
             @"\[\s*(?<domain>(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/[^\]\s]*)?)\s*\]", RegexOptions.IgnoreCase);
+        private static readonly Regex SourceToken = new Regex(
+            "(?<code>" + CodeRegex + @")|(?<wrapped>\(" + MarkdownLinkRegex + @"\))|" +
+            MarkdownLinkRegex + "|(?<raw>" + RawUrlRegex + ")", RegexOptions.IgnoreCase);
+        private static readonly Regex SourceHeader = new Regex(
+            @"(?im)^[ \t#*]*(?:出典|参照先|参考資料|参考リンク|参考文献|情報源|sources?|references?)[ \t*：:]*\r?$");
+
+        // Compare exact destinations except for the campaign source. Preserve
+        // path case, query order, escaped values, fragments and all other keys.
+        internal static string WithoutTrackingSource(string url)
+        {
+            int query = url.IndexOf('?');
+            int hash = url.IndexOf('#');
+            if (query < 0 || (hash >= 0 && hash < query)) return url;
+            var fields = url.Substring(query + 1, (hash < 0 ? url.Length : hash) - query - 1).Split('&');
+            var keep = Array.FindAll(fields, value => !value.StartsWith("utm_source=", StringComparison.OrdinalIgnoreCase));
+            if (keep.Length == fields.Length) return url;
+            return url.Substring(0, query) + (keep.Length > 0 ? "?" + string.Join("&", keep) : "") +
+                (hash < 0 ? "" : url.Substring(hash));
+        }
+
+        // Only Direct web answers use numbered references. Ordinary chat, user
+        // input and code retain their original text and URLs.
+        internal static string NumberSources(string text, Func<string, string, int> register)
+        {
+            var footer = new List<YuiChatLink>();
+            // Some responses also supply a bibliography. Fold just a terminal,
+            // links-only section into the same list; keep any explanatory prose.
+            foreach (Match header in SourceHeader.Matches(text))
+            {
+                if (text.IndexOf('`', header.Index) >= 0 || text.IndexOf("~~~", header.Index, StringComparison.Ordinal) >= 0)
+                    continue;
+                footer.Clear();
+                foreach (var row in text.Substring(header.Index + header.Length).Split('\n'))
+                {
+                    var line = row.Trim();
+                    if (line.Length == 0) continue;
+                    var link = SourceToken.Match(line);
+                    if (!link.Success || link.Index + link.Length != line.Length)
+                    {
+                        footer.Clear();
+                        break;
+                    }
+                    var prefix = Regex.Replace(line.Substring(0, link.Index), @"^(?:[-・•*]|\[?\d+\]?[.)]?)?\s*", "");
+                    var label = link.Groups["label"].Success ? link.Groups["label"].Value : prefix;
+                    var url = link.Groups["url"].Success ? link.Groups["url"].Value : link.Value;
+                    footer.Add(new YuiChatLink(label, url));
+                }
+                if (footer.Count == 0) continue;
+                text = text.Substring(0, header.Index).TrimEnd();
+                break;
+            }
+            var result = SourceToken.Replace(text, link =>
+            {
+                if (link.Groups["code"].Success) return link.Value;
+                var label = link.Groups["label"].Value;
+                var url = link.Groups["url"].Success ? link.Groups["url"].Value : link.Value;
+                var source = new YuiChatLink(label, url);
+                int number = register(source.Label, source.Url);
+                if (number <= 0) return link.Value;
+                if (YuiChatLink.IsDomainLike(label) || label == url) label = "";
+                var suffix = link.Groups["raw"].Success ? url.Substring(url.TrimEnd('.', '。', ',', '、').Length) : "";
+                return label + "[" + number + "]" + suffix;
+            });
+            foreach (var link in footer) register(link.Label, link.Url);
+            return result;
+        }
 
         public static YuiChatLinkParseResult Parse(string text)
         {
@@ -133,15 +199,20 @@ namespace YuiPhysicalAI.UI
             if (!Uri.TryCreate(link.Url, UriKind.Absolute, out var uri)
                 || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
                 || string.IsNullOrEmpty(uri.Host)) return;
-            if (!seenUrls.Add(link.Url))
+            var key = WithoutTrackingSource(link.Url);
+            if (!seenUrls.Add(key))
             {
                 // A provider annotation may arrive after a domain-only inline citation.
                 // Prefer the actual page title while retaining one link per exact URL.
                 for (var i = 0; i < links.Count; i++)
-                    if (string.Equals(links[i].Url, link.Url, StringComparison.Ordinal)
-                        && (YuiChatLink.IsDomainLike(links[i].Label) || links[i].Label == "Link")
-                        && !YuiChatLink.IsDomainLike(link.Label) && link.Label != "Link")
-                        links[i] = link;
+                    if (string.Equals(WithoutTrackingSource(links[i].Url), key, StringComparison.Ordinal))
+                    {
+                        var old = links[i];
+                        var labelToUse = (YuiChatLink.IsDomainLike(old.Label) || old.Label == "Link")
+                            && !YuiChatLink.IsDomainLike(link.Label) && link.Label != "Link" ? link.Label : old.Label;
+                        links[i] = new YuiChatLink(labelToUse, link.Url == key ? link.Url : old.Url);
+                        break;
+                    }
                 return;
             }
 

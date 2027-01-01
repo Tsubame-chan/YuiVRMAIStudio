@@ -45,6 +45,18 @@ namespace YuiPhysicalAI.UI
             {
                 while (!token.IsCancellationRequested)
                 {
+                    // A saved PC URL is not an instruction to poll it from mobile chat.
+                    // The optional backend group can still be expanded to inspect it.
+                    if (Application.isMobilePlatform && chatPanel &&
+                        (string.IsNullOrWhiteSpace(chatPanel.BackendUrl) || (!chatPanel.RequiresBackend && !backendExpanded)))
+                    {
+                        latestStatus = null;
+                        backendOnline = statusChecked = false;
+                        if (!guideVisible) RenderModernHelp();
+                        refreshLabel.text = "";
+                        await Task.Delay(TimeSpan.FromSeconds(5), token);
+                        continue;
+                    }
                     using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
                     {
                         timeout.CancelAfter(TimeSpan.FromSeconds(6));

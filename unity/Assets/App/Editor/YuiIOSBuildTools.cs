@@ -14,6 +14,9 @@ namespace YuiPhysicalAI.Editor
 {
     public static class YuiIOSBuildTools
     {
+        private const string WeatherLocationReason = "When you ask for the local weather, Apple location services identify the municipality for the forecast.";
+        private const string WeatherLocationReasonJa = "現在地の天気を尋ねたときだけ、Appleの位置情報から市区町村を調べて予報を取得します。";
+
         public static void BuildIOSBeta()
         {
             BuildIOSCandidate();
@@ -29,7 +32,8 @@ namespace YuiPhysicalAI.Editor
             if (!rebuilding && Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
                 throw new InvalidOperationException("Use a fresh output directory, or YUI_IOS_REBUILD=1 for an existing generated Xcode project: " + output);
             var defines = PlayerSettings.GetScriptingDefineSymbolsForGroup(BuildTargetGroup.iOS).Split(';')
-                .Where(d => !d.StartsWith("YUI_PROFILE_")).Concat(new[] { "YUI_PROFILE_PUBLIC" });
+                .Where(d => !d.StartsWith("YUI_PROFILE_") && d != "YUI_STAGE_PREVIEW")
+                .Concat(new[] { "YUI_PROFILE_PUBLIC" }).ToArray();
             PlayerSettings.SetScriptingDefineSymbolsForGroup(BuildTargetGroup.iOS, string.Join(";", defines));
             PlayerSettings.companyName = "Yui VRM AI Studio";
             PlayerSettings.productName = "Yui VRM AI Studio";
@@ -66,7 +70,10 @@ namespace YuiPhysicalAI.Editor
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
             const string scene = "Assets/Scenes/YuiChatSceneUGUI.unity";
             EditorSceneManager.OpenScene(scene);
+            // Private motion data is opt-in per build. Never persist the flag in ProjectSettings.
+            var stage = !defines.Contains("YUI_PROFILE_PUBLIC") && Environment.GetEnvironmentVariable("YUI_STAGE_PREVIEW") == "1";
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { scene }, locationPathName = output,
+                extraScriptingDefines = stage ? new[] { "YUI_STAGE_PREVIEW" } : Array.Empty<string>(),
                 target = BuildTarget.iOS, options = BuildOptions.DetailedBuildReport | BuildOptions.CleanBuildCache });
             if (report.summary.result != BuildResult.Succeeded) throw new InvalidOperationException("iOS export failed: " + report.summary.result);
         }
@@ -124,6 +131,8 @@ namespace YuiPhysicalAI.Editor
             root.SetString(
                 "NSSpeechRecognitionUsageDescription",
                 "Only the voice you enter with Mic is transcribed on this iPhone. This on-device recognition does not send recordings or conversation history to Apple.");
+            root.SetString("NSLocationWhenInUseUsageDescription", WeatherLocationReason);
+            root.SetBoolean("NSLocationDefaultAccuracyReduced", true);
             root.SetString("NSMicrophoneUsageDescription", "Use the microphone to talk to your character.");
             root.SetString("NSCameraUsageDescription", "Take a photo to show to your character.");
             var languages = root.CreateArray("CFBundleLocalizations");
@@ -277,9 +286,9 @@ namespace YuiPhysicalAI.Editor
 
         private static void AddPermissionLocalizations(PBXProject project, string target, string directory)
         {
-            var keys = new[] { "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "NSCameraUsageDescription", "NSPhotoLibraryUsageDescription", "NSLocalNetworkUsageDescription" };
-            var english = new[] { "Use the microphone to talk to your character.", "Only the voice you enter with Mic is transcribed on this iPhone. This on-device recognition does not send recordings or conversation history to Apple.", "Take a photo to show to your character.", "Choose a photo to show to your character.", "Connect to the Backend you configure on your local network." };
-            var japanese = new[] { "キャラクターと話すためにマイクを使います。", "Micで入力した声だけを、このiPhone内で文字に変換します。この端末内の音声認識では、録音や会話履歴をAppleへ送信しません。", "キャラクターに見せる写真を撮影します。", "キャラクターに見せる写真を選びます。", "設定したローカルネットワーク内のBackendに接続します。" };
+            var keys = new[] { "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "NSCameraUsageDescription", "NSPhotoLibraryUsageDescription", "NSLocalNetworkUsageDescription", "NSLocationWhenInUseUsageDescription" };
+            var english = new[] { "Use the microphone to talk to your character.", "Only the voice you enter with Mic is transcribed on this iPhone. This on-device recognition does not send recordings or conversation history to Apple.", "Take a photo to show to your character.", "Choose a photo to show to your character.", "Connect to the Backend you configure on your local network.", WeatherLocationReason };
+            var japanese = new[] { "キャラクターと話すためにマイクを使います。", "Micで入力した声だけを、このiPhone内で文字に変換します。この端末内の音声認識では、録音や会話履歴をAppleへ送信しません。", "キャラクターに見せる写真を撮影します。", "キャラクターに見せる写真を選びます。", "設定したローカルネットワーク内のBackendに接続します。", WeatherLocationReasonJa };
             foreach (var language in new[] { "en", "ja" })
             {
                 var relative = language + ".lproj";
@@ -308,6 +317,7 @@ namespace YuiPhysicalAI.Editor
             var frameworkTargetGuid = project.GetUnityFrameworkTargetGuid();
             AddPermissionLocalizations(project, targetGuid, pathToBuiltProject);
 
+            project.AddFrameworkToProject(frameworkTargetGuid, "CoreLocation.framework", false);
             project.AddFrameworkToProject(frameworkTargetGuid, "AVFoundation.framework", false);
             project.AddFrameworkToProject(frameworkTargetGuid, "PhotosUI.framework", false);
             project.AddFrameworkToProject(frameworkTargetGuid, "UniformTypeIdentifiers.framework", false);

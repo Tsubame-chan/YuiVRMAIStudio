@@ -387,9 +387,11 @@
       "ja": "検索と出典"
     },
     {
-      "en": "With OpenAI API or an OpenAI backend, ask to search the web or check the weather in a city. Open links with Sources. On-device AI cannot search the web.",
-      "ja": "OpenAI APIやOpenAIのBackendでは、Web検索や都市を指定した天気の質問ができます。参照先はSourcesから開けます。端末内AIはWeb検索に非対応です。",
+      "en": "Open the paperclip and Search providers for destinations and confirmations. Check Sources for research links. Use Search settings for on-device or PC chat.",
+      "ja": "クリップ → 検索先と確認で送信先を確認できます。乗換・天気・日時の専用検索は無料です。調べ物のリンクはSourcesから開けます。端末内AI・PCの検索先は外部検索の設定で選べます。",
       "aliases": [
+        "Use Sources to view links. For on-device or backend text chat, choose the paperclip and Search settings to add a provider. Review each query before sending. Direct OpenAI uses its own search.",
+        "出典はSourcesから開けます。端末内AIやPCのAIでは、クリップ → 外部検索の設定で検索先を選び、送信前に検索語を確認します。OpenAI直接接続では標準の検索を使います。日本の天気は地名を添えると気象庁の予報も選べます。",
         "With OpenAI API or an OpenAI backend, ask Yui to search the web or check today's weather in a named city. Sources opens the returned links. On-device AI works offline and does not search the web.",
         "OpenAI API、またはOpenAIを使うバックエンドでは、Web検索や指定した都市の天気を調べられます。Sources（出典）から参照ページを開けます。端末内AIはオフライン動作のためWeb検索はできません。",
         "OpenAI APIやOpenAIのバックエンドでは、Web検索や都市を指定した天気の質問ができます。参照先はSourcesから開けます。端末内AIはWeb検索に非対応です。"
@@ -607,6 +609,10 @@
     {
       "en": "Message or task",
       "ja": "メッセージや依頼を入力"
+    },
+    {
+      "en": "Choose document",
+      "ja": "資料を選ぶ"
     },
     {
       "en": "Choose image",
@@ -2308,8 +2314,12 @@
       "ja": "例：夏の衣装"
     },
     {
-      "en": "Soft Gradient · Default",
-      "ja": "Soft Gradient · Default",
+      "en": "Digital Space · Default",
+      "ja": "デジタル空間（標準）"
+    },
+    {
+      "en": "Soft Gradient",
+      "ja": "グラデーション",
       "aliases": [
         "Soft Gradient · Sample",
         "Soft Gradient · サンプル"

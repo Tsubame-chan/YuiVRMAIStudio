@@ -92,7 +92,9 @@ namespace YuiPhysicalAI.UI
         {
             if (isSending || isRecording || realtimeStreamActive)
             { SetStatus("Stop the conversation before changing modes.");return; }
-            chatInteractionMode = YuiChatRequestModes.Normalize(mode);
+            var next = YuiChatRequestModes.Normalize(mode);
+            if (next != chatInteractionMode) ForgetToolSession();
+            chatInteractionMode = next;
             _=RestoreConversationViewAsync();
             PlayerPrefs.SetString(ChatInteractionModeKey, chatInteractionMode);
             PlayerPrefs.Save();
@@ -116,7 +118,7 @@ namespace YuiPhysicalAI.UI
             var workMode = YuiChatRequestModes.IsWork(chatInteractionMode);
             if (workModeButtonText != null)
                 YuiUiLocalization.Set(workModeButtonText,
-                    HasCompanionWorkTrialConfig() ? "Work · dot" : "Work");
+                    museUnreadScope != null && museUnreadScope == MuseScope ? "Work •" : "Work");
             SetModeButtonVisual(talkModeButton, talkModeButtonText, !workMode);
             SetModeButtonVisual(workModeButton, workModeButtonText, workMode);
         }
